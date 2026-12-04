@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -33,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var undo: Button
     private lateinit var redo: Button
     private lateinit var photo: Button
+    private lateinit var layers: Button
     private lateinit var settings: Button
     private lateinit var pencil: Button
     private lateinit var eraser: Button
@@ -44,6 +46,7 @@ class MainActivity : Activity() {
 
     private val swatchColor = GradientDrawable()
     private var busy = false
+    private val preferences by lazy { getSharedPreferences("tracing", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,12 +68,15 @@ class MainActivity : Activity() {
         val top = toolbar()
         open = top.button("Open", "Open reference photo", ::choosePhoto)
         export = top.button("PNG", "Export transparent PNG", ::chooseExport)
-        undo = top.button("Undo", "Undo stroke", canvas::undo)
-        redo = top.button("Redo", "Redo stroke", canvas::redo)
+        undo = top.button("Undo", "Undo edit", canvas::undo)
+        redo = top.button("Redo", "Redo edit", canvas::redo)
         photo = top.button("Photo", "Toggle reference photo") {
-            canvas.referenceVisible = !canvas.referenceVisible
-            refresh()
+            canvas.document?.let { doc ->
+                doc.importedPhoto?.let { doc.setVisible(it, !it.visible) }
+                updateDocument()
+            }
         }
+        layers = top.button("Layers", "Show layers", ::showLayers)
         settings = top.button("Settings", "Tracing settings", ::showSettings)
 
         val bottom = toolbar()
@@ -112,6 +118,14 @@ class MainActivity : Activity() {
         canvas.onSampled = {
             canvas.color = it
             selectTool(TracingView.Tool.PENCIL)
+        }
+        canvas.onCannotDraw = {
+            notify(when {
+                canvas.document?.selected == null -> "Add or select a drawing layer."
+                canvas.document?.selected?.locked == true -> "Unlock the selected layer to edit it."
+                canvas.document?.selected?.visible == false -> "Show the selected layer to draw on it."
+                else -> "This layer needs more drawing memory."
+            })
         }
         canvas.onEmptySample = { notify("Point at a nontransparent reference pixel to pick its colour.") }
         refresh()
@@ -167,11 +181,16 @@ class MainActivity : Activity() {
     }
 
     private fun openDocument(uri: Uri) {
+        val defaults = ImportDefaults(
+            lockPhoto = preferences.getBoolean("lockPhoto", true),
+            showPhoto = preferences.getBoolean("showPhoto", true),
+            photoOpacity = preferences.getInt("photoOpacity", 20),
+            addDrawingLayer = preferences.getBoolean("addDrawingLayer", true),
+        )
         runFileOperation(
-            operation = { DrawingDocument.open(contentResolver, uri) },
+            operation = { DrawingDocument.open(contentResolver, uri, defaults) },
             onSuccess = {
                 canvas.open(it)
-                canvas.referenceVisible = true
                 selectTool(TracingView.Tool.PENCIL)
             },
             failure = "Could not open the image.",
@@ -222,9 +241,6 @@ class MainActivity : Activity() {
 
     private fun showSettings() {
         val content = dialogContent()
-        content.slider("Reference opacity", "%", 0, 100, canvas.referenceOpacity) {
-            canvas.referenceOpacity = it
-        }
         content.slider("Finger offset", "dp", 0, 96, canvas.offset) {
             canvas.offset = it
         }
@@ -252,9 +268,124 @@ class MainActivity : Activity() {
                 refresh()
             }
         })
+        content.addView(TextView(this).apply {
+            text = "New photo defaults"
+            textSize = 16f
+            setPadding(0, dp(12), 0, 0)
+        })
+        content.toggle("Lock photo", preferences.getBoolean("lockPhoto", true)) {
+            preferences.edit().putBoolean("lockPhoto", it).apply()
+        }
+        content.toggle("Show photo", preferences.getBoolean("showPhoto", true)) {
+            preferences.edit().putBoolean("showPhoto", it).apply()
+        }
+        content.slider("Photo opacity", "%", 0, 100, preferences.getInt("photoOpacity", 20)) {
+            preferences.edit().putInt("photoOpacity", it).apply()
+        }
+        content.toggle("Add drawing layer", preferences.getBoolean("addDrawingLayer", true)) {
+            preferences.edit().putBoolean("addDrawingLayer", it).apply()
+        }
         val scroll = ScrollView(this).apply { addView(content) }
         AlertDialog.Builder(this).setTitle("Tracing settings").setView(scroll)
             .setPositiveButton("Done", null).show()
+    }
+
+    private fun updateDocument() {
+        canvas.invalidate()
+        refresh()
+    }
+
+    private fun showLayers() {
+        val doc = canvas.document ?: return
+        canvas.cancelInteraction()
+        val content = dialogContent()
+        val scroll = ScrollView(this).apply { addView(content) }
+        fun rebuild() {
+            content.removeAllViews()
+            val selected = doc.selected
+            for (layer in doc.layers.asReversed()) {
+                val row = toolbar()
+                val image = android.widget.ImageView(this).apply {
+                    setImageBitmap(layer.raster.content)
+                    setBackgroundColor(0xff4b5055.toInt())
+                    contentDescription = "Layer preview"
+                }
+                row.addView(image, LinearLayout.LayoutParams(dp(34), dp(34)))
+                row.button(layer.name, "Select layer ${layer.name}") {
+                    doc.select(layer)
+                    updateDocument()
+                    rebuild()
+                }.mark(layer === selected)
+                row.button(if (layer.visible) "◉" else "○", if (layer.visible) "Hide ${layer.name}" else "Show ${layer.name}") {
+                    doc.setVisible(layer, !layer.visible)
+                    updateDocument()
+                    rebuild()
+                }
+                row.button(if (layer.locked) "🔒" else "🔓", if (layer.locked) "Unlock ${layer.name}" else "Lock ${layer.name}") {
+                    doc.setLocked(layer, !layer.locked)
+                    updateDocument()
+                    rebuild()
+                }
+                content.addView(row)
+            }
+            if (selected != null) {
+                val ordering = toolbar()
+                val index = doc.layers.indexOf(selected)
+                ordering.button("Up", "Move layer up") {
+                    doc.reorder(selected, 1); updateDocument(); rebuild()
+                }.isEnabled = index < doc.layers.lastIndex
+                ordering.button("Down", "Move layer down") {
+                    doc.reorder(selected, -1); updateDocument(); rebuild()
+                }.isEnabled = index > 0
+                ordering.button("Rename", "Rename selected layer") {
+                    val name = EditText(this).apply { setSingleLine(); setText(selected.name) }
+                    AlertDialog.Builder(this).setTitle("Layer name").setView(name)
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Save") { _, _ ->
+                            doc.rename(selected, name.text.toString()); updateDocument(); rebuild()
+                        }.show()
+                }
+                content.addView(ordering)
+                val editing = toolbar()
+                editing.button("Opacity · ${selected.opacity}%", "Set layer opacity") {
+                    var opacity = selected.opacity
+                    val controls = dialogContent()
+                    controls.slider("Opacity", "%", 0, 100, opacity) { opacity = it }
+                    AlertDialog.Builder(this).setTitle(selected.name).setView(controls)
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Apply") { _, _ ->
+                            doc.setOpacity(selected, opacity); updateDocument(); rebuild()
+                        }.show()
+                }
+                editing.button("Clear", "Clear selected layer") {
+                    doc.clear(selected); updateDocument(); rebuild()
+                }.isEnabled = !selected.locked && selected.raster.content != null
+                editing.button("Delete", "Delete selected layer") {
+                    doc.delete(selected); updateDocument(); rebuild()
+                }.isEnabled = !selected.locked
+                content.addView(editing)
+                content.toggle("Include in PNG", selected.exportIncluded) {
+                    doc.setExportIncluded(selected, it)
+                    updateDocument()
+                }
+            }
+            content.addView(Button(this).apply {
+                text = "Add layer"
+                setOnClickListener { doc.add(); updateDocument(); rebuild() }
+            })
+        }
+        rebuild()
+        AlertDialog.Builder(this).setTitle("Layers").setView(scroll)
+            .setPositiveButton("Done", null).show()
+    }
+
+    private fun LinearLayout.toggle(label: String, initial: Boolean, update: (Boolean) -> Unit) {
+        addView(Switch(this@MainActivity).apply {
+            text = label
+            isChecked = initial
+            minHeight = dp(48)
+            setOnCheckedChangeListener { _, value -> update(value) }
+        })
     }
 
     private fun showAngles() {
@@ -282,10 +413,12 @@ class MainActivity : Activity() {
         empty.visibility = if (doc == null) View.VISIBLE else View.GONE
         open.isEnabled = !busy
         export.isEnabled = active
-        undo.isEnabled = active && doc?.drawing?.canUndo == true
-        redo.isEnabled = active && doc?.drawing?.canRedo == true
-        for (control in listOf(photo, settings, pencil, eraser, picker, size, angle, fit)) control.isEnabled = active
-        photo.mark(canvas.referenceVisible)
+        undo.isEnabled = active && doc?.canUndo == true
+        redo.isEnabled = active && doc?.canRedo == true
+        for (control in listOf(layers, pencil, eraser, picker, size, angle, fit)) control.isEnabled = active
+        settings.isEnabled = !busy
+        photo.isEnabled = active && doc?.importedPhoto != null
+        photo.mark(doc?.importedPhoto?.visible == true)
         pencil.mark(canvas.tool == TracingView.Tool.PENCIL)
         eraser.mark(canvas.tool == TracingView.Tool.ERASER)
         picker.mark(canvas.tool == TracingView.Tool.EYEDROPPER)

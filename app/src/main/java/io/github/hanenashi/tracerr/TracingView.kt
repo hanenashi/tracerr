@@ -34,16 +34,6 @@ internal class TracingView(context: Context) : View(context) {
             clearCursor()
         }
     var color = Color.BLACK
-    var referenceVisible = true
-        set(value) {
-            field = value
-            invalidate()
-        }
-    var referenceOpacity = 35
-        set(value) {
-            field = value
-            invalidate()
-        }
     var rotationLocked = false
     var offset = 0
         set(value) {
@@ -60,6 +50,7 @@ internal class TracingView(context: Context) : View(context) {
     var onViewportChanged: () -> Unit = {}
     var onSampled: (Int) -> Unit = {}
     var onEmptySample: () -> Unit = {}
+    var onCannotDraw: () -> Unit = {}
 
     private val viewport = Viewport()
     val angle get() = viewport.angle
@@ -112,20 +103,20 @@ internal class TracingView(context: Context) : View(context) {
     }
 
     fun cancelInteraction() {
-        document?.drawing?.finish(commit = false)
+        document?.finishStroke(commit = false)
         endGesture()
     }
 
     fun undo() {
         cancelInteraction()
-        document?.drawing?.undo()
+        document?.undo()
         onChanged()
         invalidate()
     }
 
     fun redo() {
         cancelInteraction()
-        document?.drawing?.redo()
+        document?.redo()
         onChanged()
         invalidate()
     }
@@ -146,15 +137,10 @@ internal class TracingView(context: Context) : View(context) {
         clip.transform(viewport.matrix)
         val saved = canvas.save()
         canvas.clipPath(clip)
-        val showReference = referenceVisible && referenceOpacity > 0
-        if (showReference) canvas.drawColor(Color.WHITE) else canvas.drawPaint(checkerPaint)
+        val showPhoto = doc.importedPhoto?.let { it.visible && it.opacity > 0 } == true
+        if (showPhoto) canvas.drawColor(Color.WHITE) else canvas.drawPaint(checkerPaint)
         canvas.concat(viewport.matrix)
-        if (showReference) {
-            bitmapPaint.alpha = (referenceOpacity * 255 + 50) / 100
-            canvas.drawBitmap(doc.reference, 0f, 0f, bitmapPaint)
-        }
-        bitmapPaint.alpha = 255
-        canvas.drawBitmap(doc.drawing.bitmap, 0f, 0f, bitmapPaint)
+        doc.render(canvas, bitmapPaint)
         if (cursorVisible) drawCursor(canvas)
         canvas.restoreToCount(saved)
     }
@@ -168,12 +154,14 @@ internal class TracingView(context: Context) : View(context) {
                 drawingTouch = event.getPointerId(0)
                 updateCursor(event.x, event.y, event.getToolType(0))
                 if (tool != Tool.EYEDROPPER) {
-                    doc.drawing.begin(cursorX, cursorY, diameter, if (tool == Tool.ERASER) 0 else color)
+                    if (!doc.beginStroke(cursorX, cursorY, diameter, if (tool == Tool.ERASER) 0 else color)) {
+                        onCannotDraw()
+                    }
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (!navigating) {
-                    doc.drawing.finish(commit = false)
+                    doc.finishStroke(commit = false)
                     drawingTouch = MotionEvent.INVALID_POINTER_ID
                     navigating = true
                     clearCursor()
@@ -194,9 +182,11 @@ internal class TracingView(context: Context) : View(context) {
                 if (!navigating && drawingTouch != MotionEvent.INVALID_POINTER_ID) {
                     extendStroke(doc, event)
                     if (tool == Tool.EYEDROPPER) {
-                        doc.sample(cursorX, cursorY)?.let(onSampled) ?: onEmptySample()
+                        val source = doc.importedPhoto ?: doc.selected
+                        val pixel = source?.pixel(cursorX, cursorY) ?: 0
+                        if (pixel ushr 24 != 0) onSampled(pixel or 0xff000000.toInt()) else onEmptySample()
                     } else {
-                        doc.drawing.finish(commit = true)
+                        doc.finishStroke(commit = true)
                     }
                     onChanged()
                     performClick()
@@ -234,11 +224,11 @@ internal class TracingView(context: Context) : View(context) {
         if (tool != Tool.EYEDROPPER) {
             for (sample in 0 until event.historySize) {
                 updateCursor(event.getHistoricalX(index, sample), event.getHistoricalY(index, sample), type)
-                doc.drawing.move(cursorX, cursorY)
+                doc.moveStroke(cursorX, cursorY)
             }
         }
         updateCursor(event.getX(index), event.getY(index), type)
-        if (tool != Tool.EYEDROPPER) doc.drawing.move(cursorX, cursorY)
+        if (tool != Tool.EYEDROPPER) doc.moveStroke(cursorX, cursorY)
     }
 
     private fun updateCursor(x: Float, y: Float, pointerType: Int) {

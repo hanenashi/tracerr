@@ -77,11 +77,10 @@ class TracingTest {
         view.onSampled = { samples.add(it) }
         view.tool = TracingView.Tool.EYEDROPPER
         for (opacity in listOf(30, 100)) {
-            view.referenceOpacity = opacity
+            doc.setOpacity(checkNotNull(doc.importedPhoto), opacity)
             tap(view, 180f, 180f)
         }
         assertEquals(listOf(REFERENCE_COLOUR, REFERENCE_COLOUR), samples)
-        assertFalse(doc.drawing.canUndo)
 
         view.tool = TracingView.Tool.PENCIL
         view.color = REFERENCE_COLOUR
@@ -113,19 +112,19 @@ class TracingTest {
             val expected = IntArray(doc.width * doc.height) { index ->
                 if (index / doc.width in 20..21 && index % doc.width in 30..31) REFERENCE_COLOUR else 0
             }
-            assertArrayEquals(expected, doc.drawing.bitmap.pixels())
+            assertArrayEquals(expected, checkNotNull(doc.selected).raster.bitmap.pixels())
             if (degrees != 90f) view.undo()
         }
-        val drawing = doc.drawing.bitmap.pixels()
+        val drawing = checkNotNull(doc.selected).raster.bitmap.pixels()
         pinchAtCenter(view)
-        assertArrayEquals(drawing, doc.drawing.bitmap.pixels())
+        assertArrayEquals(drawing, checkNotNull(doc.selected).raster.bitmap.pixels())
         val output = File.createTempFile("tracerr-export-", ".png", context.cacheDir)
         try {
             doc.export(context.contentResolver, Uri.fromFile(output))
             val png = BitmapFactory.decodeFile(output.path)
             assertEquals(60, png.width)
             assertEquals(40, png.height)
-            assertArrayEquals(doc.drawing.bitmap.pixels(), png.pixels())
+            assertArrayEquals(checkNotNull(doc.selected).raster.bitmap.pixels(), png.pixels())
             assertEquals(0, png.getPixel(0, 0))
         } finally {
             output.delete()
@@ -152,8 +151,8 @@ class TracingTest {
         send(view, MotionEvent.ACTION_UP, movedFirst.copy(x = 180f, y = 180f))
         assertTrue(view.scale > initialScale)
         assertTrue(abs(view.angle) > 20f)
-        assertFalse(doc.drawing.canUndo)
-        assertTrue(doc.drawing.bitmap.pixels().all { it == 0 })
+        assertFalse(doc.canUndo)
+        assertTrue(checkNotNull(doc.selected).raster.bitmap.pixels().all { it == 0 })
 
         view.rotationLocked = true
         val angle = view.angle
@@ -162,7 +161,77 @@ class TracingTest {
         send(view, MotionEvent.ACTION_MOVE, movedFirst, movedSecond)
         send(view, MotionEvent.ACTION_CANCEL, movedFirst, movedSecond)
         assertEquals(angle, view.angle, .0001f)
-        assertTrue(doc.drawing.bitmap.pixels().all { it == 0 })
+        assertTrue(checkNotNull(doc.selected).raster.bitmap.pixels().all { it == 0 })
+    }
+
+    @Test
+    fun layersExportIndependentlyOfLocksAndUndoInDocumentOrder() = onUi { context ->
+        val doc = reference(context)
+        val photo = checkNotNull(doc.importedPhoto)
+        val lower = checkNotNull(doc.selected)
+        assertTrue(photo.locked)
+        assertEquals(20, photo.opacity)
+        assertFalse(photo.exportIncluded)
+        doc.select(photo)
+        assertFalse(doc.beginStroke(0, 0, 1, Color.BLACK))
+        assertFalse(doc.clear(photo))
+        assertFalse(doc.delete(photo))
+        doc.select(lower)
+        assertTrue(doc.beginStroke(0, 0, 1, Color.BLUE))
+        doc.finishStroke(true)
+        val upper = doc.add()
+        doc.rename(upper, "Outline")
+        assertEquals("Outline", upper.name)
+        assertTrue(doc.beginStroke(0, 0, 1, Color.RED))
+        doc.finishStroke(true)
+        doc.setLocked(upper, true)
+        doc.setOpacity(upper, 50)
+        val output = File.createTempFile("tracerr-layers-", ".png", context.cacheDir)
+        fun exported(): Bitmap {
+            doc.export(context.contentResolver, Uri.fromFile(output))
+            return BitmapFactory.decodeFile(output.path)
+        }
+        try {
+            val composed = exported()
+            assertEquals(0, composed.getPixel(1, 0))
+            val mixed = composed.getPixel(0, 0)
+            assertTrue(Color.red(mixed) in 127..129 && Color.blue(mixed) in 126..128)
+            doc.reorder(upper, -1)
+            assertEquals(Color.BLUE, exported().getPixel(0, 0))
+            doc.undo()
+            assertEquals(mixed, exported().getPixel(0, 0))
+            doc.setVisible(upper, false)
+            assertEquals(Color.BLUE, exported().getPixel(0, 0))
+            doc.setExportIncluded(photo, true)
+            assertTrue(exported().getPixel(1, 0) ushr 24 > 0)
+            doc.setLocked(upper, false)
+            assertTrue(doc.clear(upper))
+            assertEquals(0, upper.pixel(0, 0))
+            doc.undo()
+            assertEquals(Color.RED, upper.pixel(0, 0))
+            assertTrue(doc.delete(upper))
+            doc.undo()
+            assertTrue(upper in doc.layers)
+        } finally {
+            output.delete()
+        }
+    }
+
+    @Test
+    fun importDefaultsAreIndependentOfDocumentLayerSettings() = onUi { context ->
+        val doc = reference(context, ImportDefaults(false, false, 72, false))
+        val photo = checkNotNull(doc.selected)
+        assertEquals(listOf(photo), doc.layers)
+        assertFalse(photo.locked)
+        assertFalse(photo.visible)
+        assertEquals(72, photo.opacity)
+        assertEquals(REFERENCE_COLOUR, photo.pixel(30, 20))
+        doc.setVisible(photo, true)
+        assertTrue(doc.beginStroke(30, 20, 1, 0))
+        doc.finishStroke(true)
+        assertEquals(0, photo.pixel(30, 20))
+        doc.undo()
+        assertEquals(REFERENCE_COLOUR, photo.pixel(30, 20))
     }
 
     private fun onUi(test: (Context) -> Unit) {
@@ -178,14 +247,14 @@ class TracingTest {
         failure?.let { throw it }
     }
 
-    private fun reference(context: Context): DrawingDocument {
+    private fun reference(context: Context, defaults: ImportDefaults = ImportDefaults()): DrawingDocument {
         val file = File.createTempFile("tracerr-reference-", ".png", context.cacheDir)
         try {
             val photo = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888)
             photo.eraseColor(Color.WHITE)
             for (y in 19..21) for (x in 29..31) photo.setPixel(x, y, REFERENCE_COLOUR)
             file.outputStream().use { photo.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            return DrawingDocument.open(context.contentResolver, Uri.fromFile(file))
+            return DrawingDocument.open(context.contentResolver, Uri.fromFile(file), defaults)
         } finally {
             file.delete()
         }

@@ -4,20 +4,25 @@ import android.graphics.Bitmap
 import kotlin.math.abs
 
 /** Receives pixel coordinates on the UI thread. Colour zero means erase. */
-internal class RasterLayer(width: Int, height: Int) {
-    val bitmap: Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
-        density = Bitmap.DENSITY_NONE
-    }
+internal class RasterLayer(val width: Int, val height: Int, initial: Bitmap? = null) {
+    var content: Bitmap? = initial
+        private set
+    val bitmap: Bitmap
+        get() = content?.takeIf { it.isMutable } ?: (
+            content?.copy(Bitmap.Config.ARGB_8888, true)
+                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            ).also {
+                it.density = Bitmap.DENSITY_NONE
+                content = it
+            }
 
     private val columns = (width + TILE_SIZE - 1) / TILE_SIZE
-    private val undo = ArrayDeque<Stroke>()
-    private val redo = ArrayDeque<Stroke>()
-    private val swapBuffer = IntArray(TILE_SIZE * TILE_SIZE)
-    private var historyBytes = 0
+    private val history = EditHistory()
     private var active: Stroke? = null
 
-    val canUndo get() = undo.isNotEmpty()
-    val canRedo get() = redo.isNotEmpty()
+    val hasMutablePixels get() = content?.isMutable == true
+    val canUndo get() = history.canUndo
+    val canRedo get() = history.canRedo
 
     fun begin(x: Int, y: Int, diameter: Int, color: Int) {
         check(active == null)
@@ -53,34 +58,36 @@ internal class RasterLayer(width: Int, height: Int) {
     }
 
     fun finish(commit: Boolean) {
-        val stroke = active ?: return
-        active = null
-        if (stroke.tiles.isEmpty()) return
-        if (!commit) {
-            for (tile in stroke.tiles.values) tile.restore(bitmap)
-            return
-        }
-        while (redo.isNotEmpty()) historyBytes -= redo.removeLast().bytes
-        undo.addLast(stroke)
-        historyBytes += stroke.bytes
-        // Keep at least one undo, even if that stroke covered most of a large image.
-        while (undo.size > 1 && (undo.size > HISTORY_STROKES || historyBytes > HISTORY_BYTES)) {
-            historyBytes -= undo.removeFirst().bytes
-        }
+        finishEdit(commit)?.let(history::record)
     }
 
-    fun undo() = replay(undo, redo)
-    fun redo() = replay(redo, undo)
+    fun finishEdit(commit: Boolean): EditHistory.Edit? {
+        val stroke = active ?: return null
+        active = null
+        if (stroke.tiles.isEmpty()) return null
+        val image = bitmap
+        if (!commit) {
+            for (tile in stroke.tiles.values) tile.restore(image)
+            return null
+        }
+        val swap = {
+            val buffer = IntArray(TILE_SIZE * TILE_SIZE)
+            for (tile in stroke.tiles.values) tile.swap(image, buffer)
+        }
+        return EditHistory.Edit(stroke.bytes.toLong(), swap, swap)
+    }
 
-    private fun replay(from: ArrayDeque<Stroke>, to: ArrayDeque<Stroke>) {
-        if (active != null || from.isEmpty()) return
-        val stroke = from.removeLast()
-        for (tile in stroke.tiles.values) tile.swap(bitmap, swapBuffer)
-        to.addLast(stroke)
+    fun undo() {
+        if (active == null) history.undo()
+    }
+
+    fun redo() {
+        if (active == null) history.redo()
     }
 
     private fun dab(stroke: Stroke, centerX: Int, centerY: Int) {
         val brush = stroke.brush
+        val bitmap = bitmap
         for (row in brush.left.indices) {
             val y = centerY + brush.top + row
             if (y !in 0 until bitmap.height) continue
@@ -138,8 +145,6 @@ internal class RasterLayer(width: Int, height: Int) {
 
     private companion object {
         const val TILE_SIZE = 32
-        const val HISTORY_STROKES = 32
-        const val HISTORY_BYTES = 12 * 1024 * 1024
     }
 }
 
