@@ -295,6 +295,46 @@ class TracingTest {
         assertEquals(Color.RED, layer.pixel(30, 20))
     }
 
+    @Test
+    fun offsetPreviewCanBeCancelledAndQuickTapsStillPlaceDots() = onUi { context ->
+        val doc = reference(context)
+        val view = TracingView(context)
+        view.layout(0, 0, 360, 360)
+        view.open(doc)
+        view.offset = 20
+        val offsetPx = 20 * context.resources.displayMetrics.density
+        val pixel = Contact(0, 180f + view.scale / 2, 180f + view.scale / 2 + offsetPx)
+        val layer = checkNotNull(doc.selected)
+
+        send(view, MotionEvent.ACTION_DOWN, pixel)
+        assertEquals(0, layer.pixel(30, 20))
+        send(view, MotionEvent.ACTION_CANCEL, pixel)
+        assertFalse(doc.canUndo)
+        send(view, MotionEvent.ACTION_DOWN, pixel)
+        send(view, MotionEvent.ACTION_UP, pixel, elapsed = android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        assertFalse(doc.canUndo)
+        assertEquals(0, layer.pixel(30, 20))
+
+        tap(view, pixel.x, pixel.y)
+        assertEquals(Color.BLACK, layer.pixel(30, 20))
+        view.tool = TracingView.Tool.ERASER
+        send(view, MotionEvent.ACTION_DOWN, pixel)
+        assertEquals(Color.BLACK, layer.pixel(30, 20))
+        tap(view, pixel.x, pixel.y)
+        assertEquals(0, layer.pixel(30, 20))
+        view.undo()
+        assertEquals(Color.BLACK, layer.pixel(30, 20))
+
+        view.tool = TracingView.Tool.PENCIL
+        view.color = Color.RED
+        send(view, MotionEvent.ACTION_DOWN, pixel)
+        val moved = pixel.copy(x = pixel.x + 50)
+        send(view, MotionEvent.ACTION_MOVE, moved)
+        send(view, MotionEvent.ACTION_UP, moved)
+        assertEquals(Color.BLACK, layer.pixel(30, 20))
+        assertTrue(layer.raster.bitmap.pixels().any { it == Color.RED })
+    }
+
     private fun onUi(test: (Context) -> Unit) {
         val instrument = InstrumentationRegistry.getInstrumentation()
         var failure: Throwable? = null
@@ -336,7 +376,7 @@ class TracingTest {
         send(view, MotionEvent.ACTION_UP, contact)
     }
 
-    private fun send(view: TracingView, action: Int, vararg contacts: Contact) {
+    private fun send(view: TracingView, action: Int, vararg contacts: Contact, elapsed: Long = 0) {
         val time = SystemClock.uptimeMillis()
         val properties = contacts.map { contact ->
             MotionEvent.PointerProperties().apply {
@@ -352,7 +392,7 @@ class TracingTest {
                 size = 1f
             }
         }.toTypedArray()
-        val event = MotionEvent.obtain(time, time, action, contacts.size, properties, coordinates,
+        val event = MotionEvent.obtain(time - elapsed, time, action, contacts.size, properties, coordinates,
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         try {
             assertTrue(view.onTouchEvent(event))

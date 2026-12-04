@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import kotlin.math.atan2
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -35,6 +36,7 @@ internal class TracingView(context: Context) : View(context) {
         }
     var color = Color.BLACK
     var rotationLocked = false
+    var previewOffset = true
     var offset = 0
         set(value) {
             field = value
@@ -80,6 +82,11 @@ internal class TracingView(context: Context) : View(context) {
     private var cursorY = 0
     private var cursorVisible = false
     private var drawingTouch = MotionEvent.INVALID_POINTER_ID
+    private var strokeStarted = false
+    private var waitingForDrag = false
+    private var startX = 0f
+    private var startY = 0f
+    private val dragThreshold = ViewConfiguration.get(context).scaledTouchSlop
     private var navigating = false
     private var firstNavId = MotionEvent.INVALID_POINTER_ID
     private var secondNavId = MotionEvent.INVALID_POINTER_ID
@@ -254,15 +261,18 @@ internal class TracingView(context: Context) : View(context) {
                     updateCursor(event.x, event.y, event.getToolType(0))
                 }
                 if (draft == null && tool != Tool.EYEDROPPER) {
-                    if (!doc.beginStroke(cursorX, cursorY, diameter, if (tool == Tool.ERASER) 0 else color)) {
-                        onCannotDraw()
-                    }
+                    waitingForDrag = previewOffset && offset > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
+                    startX = event.x
+                    startY = event.y
+                    if (!waitingForDrag) startStroke(doc)
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (!navigating) {
                     doc.finishStroke(commit = false)
                     cancelEditDrag()
+                    strokeStarted = false
+                    waitingForDrag = false
                     drawingTouch = MotionEvent.INVALID_POINTER_ID
                     navigating = true
                     clearCursor()
@@ -272,7 +282,7 @@ internal class TracingView(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 if (navigating) moveViewport(doc, event)
                 else if (edit != null) moveEdit(event)
-                else extendStroke(doc, event)
+                else continueTouch(doc, event, releasing = false)
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 if (navigating) {
@@ -285,7 +295,7 @@ internal class TracingView(context: Context) : View(context) {
                     moveEdit(event)
                     editDragging = false
                 } else if (!navigating && drawingTouch != MotionEvent.INVALID_POINTER_ID) {
-                    extendStroke(doc, event)
+                    continueTouch(doc, event, releasing = true)
                     if (tool == Tool.EYEDROPPER) {
                         val source = doc.importedPhoto ?: doc.selected
                         val pixel = source?.pixel(cursorX, cursorY) ?: 0
@@ -332,18 +342,32 @@ internal class TracingView(context: Context) : View(context) {
         edit?.move(x - editStartX, y - editStartY, x, y)
     }
 
-    private fun extendStroke(doc: DrawingDocument, event: MotionEvent) {
+    private fun startStroke(doc: DrawingDocument) {
+        waitingForDrag = false
+        strokeStarted = doc.beginStroke(cursorX, cursorY, diameter, if (tool == Tool.ERASER) 0 else color)
+        if (!strokeStarted) onCannotDraw()
+    }
+
+    private fun continueTouch(doc: DrawingDocument, event: MotionEvent, releasing: Boolean) {
         val index = event.findPointerIndex(drawingTouch)
         if (index < 0) return
         val type = event.getToolType(index)
-        if (tool != Tool.EYEDROPPER) {
+        if (strokeStarted) {
             for (sample in 0 until event.historySize) {
                 updateCursor(event.getHistoricalX(index, sample), event.getHistoricalY(index, sample), type)
                 doc.moveStroke(cursorX, cursorY)
             }
         }
-        updateCursor(event.getX(index), event.getY(index), type)
-        if (tool != Tool.EYEDROPPER) doc.moveStroke(cursorX, cursorY)
+        val x = event.getX(index)
+        val y = event.getY(index)
+        updateCursor(x, y, type)
+        if (strokeStarted) {
+            doc.moveStroke(cursorX, cursorY)
+        } else if (waitingForDrag) {
+            val dragged = hypot(x - startX, y - startY) >= dragThreshold
+            val quickTap = releasing && event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+            if (dragged || quickTap) startStroke(doc)
+        }
     }
 
     private fun updateCursor(x: Float, y: Float, pointerType: Int) {
@@ -402,6 +426,8 @@ internal class TracingView(context: Context) : View(context) {
     }
 
     private fun endGesture() {
+        strokeStarted = false
+        waitingForDrag = false
         drawingTouch = MotionEvent.INVALID_POINTER_ID
         navigating = false
         firstNavId = MotionEvent.INVALID_POINTER_ID

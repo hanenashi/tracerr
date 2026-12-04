@@ -56,6 +56,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         canvas = TracingView(this).apply {
             setBackgroundColor(0xff121416.toInt())
+            previewOffset = preferences.getBoolean("previewOffset", true)
         }
         empty = TextView(this).apply {
             text = "Open a photo to start tracing"
@@ -250,6 +251,10 @@ class MainActivity : Activity() {
         val content = dialogContent()
         content.slider("Finger offset", "dp", 0, 96, canvas.offset) {
             canvas.offset = it
+        }
+        content.toggle("Preview offset strokes", canvas.previewOffset) {
+            canvas.previewOffset = it
+            preferences.edit().putBoolean("previewOffset", it).apply()
         }
         val offsetDirection = Button(this).apply {
             isAllCaps = false
