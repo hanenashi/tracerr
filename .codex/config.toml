@@ -1,0 +1,13 @@
+model = "gpt-5.6-luna"
+model_reasoning_effort = "low"
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 2
+max_depth = 1
+default_subagent_model = "gpt-5.6-luna"
+default_subagent_reasoning_effort = "low"
+
+[features]
+# The 0.174.0 catalog selects V1 for GPT-5.6 Luna. V1 enforces max_depth.
+multi_agent_v2 = false

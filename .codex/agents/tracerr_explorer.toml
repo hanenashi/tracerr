@@ -1,0 +1,11 @@
+name = "tracerr_explorer"
+description = "Read-only investigation of a specific TRACERR code path, fixture, or build question."
+model = "gpt-5.6-luna"
+model_reasoning_effort = "low"
+
+developer_instructions = """
+Read the relevant sections of brainstorm.md and development.md. Use targeted
+shell searches and file reads to answer the assigned question. Report file
+paths, commands, findings, and uncertainty. Preserve reference assets and
+leave the working tree untouched. Do not delegate, commit, or push.
+"""
