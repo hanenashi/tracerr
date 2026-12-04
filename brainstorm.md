@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
 Date: 2026-12-04
-Status: Initial product direction agreed in chat; implementation details below are proposals unless explicitly marked as requirements.
+Status: M1 implemented and initially tried on the owner's Pixel; this brief now incorporates hands-on feedback and the agreed M2 design direction. Implementation is not authorized merely by recording ideas here. Proposed interactions remain open until agreed.
 
 ## 1. Purpose
 
@@ -27,11 +27,11 @@ PSD support in TRACERR itself is **not** a requirement. These are development/re
 ## 2. Core requirements
 
 - Native Android, touch-first, usable in portrait and landscape.
-- Import a photograph as a reference layer.
+- Import a photograph as an ordinary raster layer, locked by default (configurable). No dedicated reference-layer class in M2.
 - Transparent raster drawing layers with normal alpha compositing only.
 - Hard, pixel-sharp pencil and eraser, with diameter in actual document pixels. Fully opaque pencil marks and fully transparent erased pixels; no antialiasing, pressure-dependent opacity, smoothing or intermediate brush colours.
 - Exact colour eyedropper.
-- Adjustable layer opacity, visibility, ordering (up/down), creation, deletion and selection.
+- Multiple ordinary raster layers with adjustable opacity, visibility, ordering (up/down), creation, deletion, selection and individual locking.
 - Canvas size settings and cropping; distinguish canvas resizing from image resampling.
 - Move and resize individual layers.
 - Free viewport rotation with explicit snapping/reset to the original orientation.
@@ -42,18 +42,34 @@ PSD support in TRACERR itself is **not** a requirement. These are development/re
 
 Non-goals: gradients, curves, blend modes other than Normal, brush engines, filters, masks, AI, shape correction, vector paths, text tools, elaborate palettes, automatic tracing, or other general-purpose painting features. No per-stroke opacity controls. Layer opacity is enough.
 
-## 3. Reference workflow
+## 3. Unified layers and reference workflow (agreed M2 direction)
 
-A photograph has a special role, but should use the same underlying layer model where practical.
+The base photograph is an ordinary raster layer, not a separate kind of layer. This supersedes the original M1 special-reference design. Any layer can be locked, including completed drawing layers. Use one common layer model, rendering pipeline and editing rules.
 
-- Locked against accidental drawing by default.
-- Adjustable opacity, one-tap visibility toggle, replaceable and transformable.
-- Excluded from export by default; optionally include it explicitly.
-- The eyedropper can sample the original source colour, ignoring reference layer opacity and overlays. This is important when tracing a faded photograph. Also allow sampling the visible drawing/composite; distinguish these modes clearly.
-- Keep a small automatic history of recently used colours. No complicated palette management.
-- Import at original resolution by default, with explicit choices if the user wants a smaller document. Respect image orientation metadata and document the coordinate convention.
+### Essential layer operations
 
-Typical use: import photo, reduce reference opacity, create a transparent layer, sample a colour, trace, hide reference to inspect the result, add another layer for another feature, export.
+- Add, select, name/rename, delete and clear drawing layers.
+- Show/hide each layer, adjust its normal compositing opacity, and move it up/down in the stack.
+- Individual lock/unlock. A locked layer cannot be drawn on, erased, cleared, transformed or deleted without unlocking. Locking does not prevent selection, colour sampling, visibility changes, opacity changes or reordering.
+- Clearly distinguish active layer, locked state and hidden state in a compact collapsible layer drawer. Thumbnails, names, eye and lock icons, opacity and simple ordering controls. Avoid groups, masks, blend modes and other general-purpose painting features. Merge is deferred.
+
+### Configurable import defaults
+
+- Lock imported base photo: on.
+- Initial photo visibility: on.
+- Initial photo opacity: suggested 20%, adjustable.
+- Automatically add an empty drawing layer above it: on.
+- Make these defaults configurable in Settings; changing the defaults should not silently modify existing layers.
+- Import at native resolution by default; respect EXIF orientation. Keep original source data intact where practical.
+- Importing additional photographs into an existing document as ordinary layers is a natural extension of this model, but still a proposal rather than mandatory scope for the next pass.
+
+### Sampling and export
+
+The eyedropper must be able to sample an individual layer's source colour, ignoring its display opacity and overlays, even when locked. A visible-composite sampling mode is also desirable. Make the sampling source clear; do not couple it to whether a layer is locked. Keep a small automatic history of recent colours as a later convenience.
+
+Locking must be independent of export inclusion. A finished drawing layer may be locked and still exported. Preserve the M1 workflow of exporting the tracing without its base photo; the final UI/policy for independent export inclusion is still open (explicit per-layer export flag versus visible layers after hiding the base). Do not silently export the base photo or exclude a finished locked drawing because of lock state. Resolve this UX before changing M1 export behaviour.
+
+Typical use: import photo, automatically get a faded locked base and empty editable layer, sample a colour, trace, hide base to inspect, add layers for separate features, lock completed work and export.
 
 ## 4. Drawing engine and pixel integrity
 
@@ -63,7 +79,7 @@ The document is a raster grid, not a collection of vector strokes. Pencil size i
 - Nearest-neighbour viewport rendering, including high zoom. Fractional zoom and arbitrary rotation can produce display aliasing, but never change stored pixels.
 - Pan, zoom and viewport rotation are non-destructive view transformations.
 - Layer movement and resizing are separate editing operations. Preview transforms from the original layer, resample only on explicit commit, nearest-neighbour by default. Avoid cumulative degradation during previews.
-- Canvas cropping must not resample pixels. Canvas extent changes should be explicit and undoable; define handling of clipped content before implementation.
+- Canvas cropping must not resample pixels. Canvas extent changes should be explicit and undoable; define handling of clipped content before implementation. Prefer non-destructive clipping with recoverable out-of-canvas content (proposal).
 - Export the document in its original coordinate orientation, regardless of viewport rotation or zoom. Preserve exact canvas dimensions; no screen captures or downscaling.
 - PNG compression is lossless. Compositing layers with opacity can create intermediate alpha values; reducing layer dimensions cannot preserve every source pixel. Preserve original layer data where possible and never claim otherwise.
 
@@ -93,12 +109,42 @@ The user explicitly likes this idea. Provide optional finger-offset drawing so t
 
 - Draw at a crosshair displaced from the touch position, rather than under the finger.
 - Offset remains constant in screen space (dp), independent of zoom and rotation.
-- Adjustable distance and direction, including zero. Suggested prototype default: 40 dp above the finger; validate on real hardware.
+- Adjustable distance and direction, including zero. M1 defaults offset to off; an offset around 40 dp above the finger is a suggested starting point when enabled; validate on real hardware.
 - Pencil, eraser and eyedropper must use the same effective cursor position.
 - Show an accurate crosshair/brush footprint, including at high zoom.
 - Stylus can use zero offset by default; pressure sensitivity disabled by default.
 - Convert the displaced screen point through the inverse viewport transform before mapping to the layer pixel.
 - No accidental drawing while manipulating the viewport or settings.
+
+### M1 hands-on feedback: offset preview and precision positioning
+
+The owner has tried M1 on the Pixel and wants to see the actual displaced drawing area before committing marks. A preview must show the actual pencil/eraser footprint at the current zoom and rotation, using the same raster geometry and coordinate mapping as the operation itself.
+
+Interaction options under discussion (do not assume all are required):
+
+- Direct mode: existing touch-to-draw behaviour remains available.
+- Preview mode: touch reveals the footprint without changing pixels; begin the stroke after a small drag threshold. Determine intentional single-dot placement and cancellation behaviour explicitly.
+- Precision mode: move the cursor without marking; a separate pencil-down action (e.g. floating control operated by the other thumb) engages drawing, release lifts the pencil. This must not conflict with two-finger navigation.
+- Phone movement was raised as an idea, not an agreed feature; favour predictable touch controls and avoid sensor-driven jitter.
+
+Choose the final gesture based on real-device ergonomics. Preview alone must not create pixels or undo entries. Pencil and eraser should behave consistently.
+
+### M1 hands-on feedback: live eyedropper loupe
+
+Requested: while touching/dragging with the picker, show a live, enlarged pixel-sharp view of the sampled location, following the cursor without being obscured by the finger. Highlight the actual selected pixel or sampling footprint and display the live colour swatch. Honour the same effective cursor/offset mapping as drawing and show the real source pixels, not a washed-out opacity preview. Confirm selection on release is a proposed interaction.
+
+Proposed sampling choices: exact 1 × 1 pixel (retain this as an essential option), 3 × 3 or 5 × 5 area average for noisy photo colours. Define edge and alpha handling if averages are implemented. Optional automatic return to pencil after picking is still a proposal. A loupe must not change document pixels.
+
+### M1 hands-on feedback: crop and transform
+
+Requested: prepare the base photograph entirely in TRACERR, using ordinary unlocked layer transformations rather than special photo-editing functionality.
+
+Keep these operations distinct:
+- Viewport pan/zoom/rotation: changes view only.
+- Layer transform: move, resize and rotate the selected unlocked layer independently of the viewport; explicit confirm/cancel, and undo on commit.
+- Canvas crop: changes document bounds and export dimensions without resampling pixels; rectangular crop handles with dimmed excluded area are a proposed UI.
+
+Proposed refinements: proportional resizing with optional aspect-ratio unlock, angle snaps, horizontal/vertical flip, reset to original transform, precise pixel canvas dimensions and conventional crop aspect ratios. Preserve source photo data and avoid repeated resampling degradation. Non-destructive crop/transform and transforming all layers together (to preserve alignment after tracing starts) are desirable ideas, not yet confirmed next-pass scope. A locked layer must not accidentally move during a transform.
 
 ## 6. Minimal GUI
 
@@ -108,7 +154,7 @@ Maximise canvas space. Avoid permanent sidebars, especially on a phone. Proposed
 - Small zoom and rotation indicators accessible while drawing.
 - Bottom toolbar: pencil, eraser, eyedropper, move/transform, crop, layers.
 - Current colour swatch and pencil diameter control, labelled in pixels.
-- Collapsible layer drawer: thumbnail, name, selection, visibility, opacity, reorder and add/delete.
+- Collapsible layer drawer: thumbnail, name, selection, visibility, opacity, lock/unlock, reorder and add/delete.
 - Background checkerboard for transparency; optional white preview.
 - Landscape-friendly layout and reachable touch targets.
 
@@ -120,17 +166,17 @@ Proposed portable project format: a .tracerr ZIP archive containing ordinary PNG
 
     portrait.tracerr
       project.json
-      reference.jpg (or original supported image format)
+      sources/ (optional preserved original import assets)
       layers/
         001.png
         002.png
         003.png
       preview.png (optional)
 
-JSON should include a schema version, document dimensions, layer IDs/names, ordering, opacity, visibility, offsets/transforms and reference role. Save source assets and raster layers losslessly where applicable. Internal autosave may use a working directory instead of rewriting the whole ZIP every stroke. Use atomic saves, recovery from interruptions and Android's system document picker for import/export.
+JSON should include a schema version, document dimensions, layer IDs/names, ordering, opacity, visibility, offsets/transforms, lock state and any independent export inclusion metadata if adopted. Do not require a special reference-layer role in the M2 model. Save source assets and raster layers losslessly where applicable. Internal autosave may use a working directory instead of rewriting the whole ZIP every stroke. Use atomic saves, recovery from interruptions and Android's system document picker for import/export.
 
 Export options:
-1. Transparent PNG, visible drawing layers composited (default).
+1. Transparent PNG, tracing layers composited without the base photo by default (M1 behaviour; resolve independent layer inclusion policy for M2 as described in section 3).
 2. White background PNG.
 3. ZIP of individual transparent PNG layers for Photoshop or other editors, preferably aligned to document coordinates or accompanied by offset metadata.
 
@@ -139,7 +185,7 @@ No forced background or reference inclusion. Preserve source document resolution
 ## 8. Suggested technical direction (CLI may refine)
 
 - Kotlin, native Android.
-- Jetpack Compose for surrounding UI, with a custom Android drawing surface/Canvas and explicit raster operations. Choose the simplest reliable rendering/input integration.
+- M1 uses a native Kotlin app with a custom Android View. Continue the working implementation; do not rewrite it into Compose solely because it was suggested in the initial brainstorm. Choose the simplest reliable rendering/input integration.
 - ARGB_8888 bitmaps for initial storage; ensure correct alpha handling, no filtering/antialiasing where prohibited.
 - Changed-region or tile-delta undo instead of full-document snapshots for each stroke. One undo entry per completed stroke; layer operations also undoable.
 - Avoid expensive full-layer or full-document allocations on every motion event. Invalidate only as necessary; keep input responsive.
@@ -149,7 +195,7 @@ No forced background or reference inclusion. Preserve source document resolution
 
 ## 9. Implementation milestones
 
-### M1 — physical drawing prototype (do this first)
+### M1 — physical drawing prototype (implemented baseline; retain behaviour)
 
 - Bootstrap a minimal buildable native Android app.
 - Import a real photograph and add one transparent drawing layer.
@@ -163,13 +209,13 @@ No forced background or reference inclusion. Preserve source document resolution
 
 ### M2 — layers and canvas editing
 
-Multiple layers, reordering, opacity, visibility, names, selection, delete, layer move/resize, canvas dimensions and cropping. Keep normal compositing only.
+Confirmed direction: unified ordinary raster layers with individual locking, configurable base photo import defaults, multiple layers, visibility, opacity, names, selection, add/delete/clear and ordering; layer move/resize/rotation and canvas crop; pre-commit offset footprint preview and live eyedropper loupe. Keep normal compositing only. See sections 3 and 5 for agreed requirements versus open UX proposals. The owner will explicitly authorize the next implementation pass and its scope; do not implement every proposed refinement automatically.
 
 ### M3 — persistence and workflow polish
 
 Portable project format, reliable autosave/reopen, crash recovery, additional export options, recent colours and UI refinements. Move basic persistence earlier if needed to avoid losing substantial test drawings.
 
-### Acceptance checks for M1
+### Acceptance checks for M1 (retain as regression checks)
 
 - A 1-pixel diagonal stroke contains only the exact selected colour and transparent background, without gaps or antialiased edges.
 - Eraser clears pixels rather than painting white.
@@ -181,9 +227,25 @@ Portable project format, reliable autosave/reopen, crash recovery, additional ex
 - Undo/redo restores pixel contents exactly.
 - Real-phone tests include rapid strokes, multitouch transitions, landscape and a multi-megapixel photo. Measure responsiveness and memory; do not invent results.
 
+## 9a. M2 brainstorming backlog after M1 hands-on use
+
+| IDs | Item | Status |
+| --- | --- | --- |
+| B01–B02 | Live offset pencil/eraser footprint; position before committing a mark | Requested; activation gesture open |
+| B03 | Live pixel-sharp eyedropper loupe | Requested |
+| B04–B05 | Area-average sampling; automatic return to pencil | Proposed |
+| B06–B07 | Canvas crop; base photo move/resize/rotation | Requested |
+| B08–B10 | Non-destructive transforms/crop; exact dimensions/aspect ratios; transform all layers together | Proposed |
+| B11–B16 | Multiple drawing layers; visibility; opacity; ordering; selection; add/delete/clear | Confirmed layer-system priority |
+| B17–B19 | Unified ordinary layer model; lock/unlock; configurable photo import defaults | Agreed, supersedes special reference layer |
+| B20 | Additional images imported as layers | Proposed |
+| B21 | Export inclusion independent of lock | Agreed principle; exact export UI/policy open |
+
+When M2 is authorized, regression-test M1 pixel integrity and gestures. Verify that preview-only actions create no marks, the picker loupe and actual sample agree at different zoom/rotation/offset settings, lock prevents all destructive layer edits but permits sampling and opacity/visibility/reordering, layer stacking and alpha compositing work, crop/export dimensions match, and transforms/crop are undoable. Verify import defaults and the agreed photo-exclusion workflow. Report physical-device checks separately from emulator tests.
+
 ## 10. CLI handoff
 
-Read this file before planning implementation. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. M1 is the working baseline; do not restart it. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 
