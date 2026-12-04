@@ -1,6 +1,7 @@
 package io.github.hanenashi.tracerr
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import kotlin.math.abs
 
 /** Receives pixel coordinates on the UI thread. Colour zero means erase. */
@@ -9,7 +10,7 @@ internal class RasterLayer(val width: Int, val height: Int, initial: Bitmap? = n
         private set
     val bitmap: Bitmap
         get() = content?.takeIf { it.isMutable } ?: (
-            content?.copy(Bitmap.Config.ARGB_8888, true)
+            content?.let { checkNotNull(it.copy(Bitmap.Config.ARGB_8888, true)) }
                 ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             ).also {
                 it.density = Bitmap.DENSITY_NONE
@@ -24,10 +25,10 @@ internal class RasterLayer(val width: Int, val height: Int, initial: Bitmap? = n
     val canUndo get() = history.canUndo
     val canRedo get() = history.canRedo
 
-    fun begin(x: Int, y: Int, diameter: Int, color: Int) {
+    fun begin(x: Int, y: Int, diameter: Int, color: Int, clip: Rect = Rect(0, 0, width, height)) {
         check(active == null)
         val ink = if (color == 0) 0 else color or 0xff000000.toInt()
-        val stroke = Stroke(BrushFootprint(diameter), ink, x, y)
+        val stroke = Stroke(BrushFootprint(diameter), ink, x, y, clip)
         active = stroke
         dab(stroke, x, y)
     }
@@ -90,9 +91,9 @@ internal class RasterLayer(val width: Int, val height: Int, initial: Bitmap? = n
         val bitmap = bitmap
         for (row in brush.left.indices) {
             val y = centerY + brush.top + row
-            if (y !in 0 until bitmap.height) continue
-            val left = (centerX + brush.left[row]).coerceAtLeast(0)
-            val right = (centerX + brush.right[row]).coerceAtMost(bitmap.width)
+            if (y < stroke.clip.top || y >= stroke.clip.bottom) continue
+            val left = (centerX + brush.left[row]).coerceAtLeast(stroke.clip.left)
+            val right = (centerX + brush.right[row]).coerceAtMost(stroke.clip.right)
             if (left >= right) continue
             val count = right - left
             bitmap.getPixels(stroke.previousRow, 0, count, left, y, count, 1)
@@ -116,7 +117,7 @@ internal class RasterLayer(val width: Int, val height: Int, initial: Bitmap? = n
         }
     }
 
-    private class Stroke(val brush: BrushFootprint, val color: Int, var x: Int, var y: Int) {
+    private class Stroke(val brush: BrushFootprint, val color: Int, var x: Int, var y: Int, val clip: Rect) {
         val previousRow = IntArray(brush.left.size)
         val paintRow = IntArray(brush.left.size) { color }
         val tiles = HashMap<Int, Tile>()

@@ -51,6 +51,14 @@ internal class TracingView(context: Context) : View(context) {
     var onSampled: (Int) -> Unit = {}
     var onEmptySample: () -> Unit = {}
     var onCannotDraw: () -> Unit = {}
+    var onEditChanged: () -> Unit = {}
+    var edit: CanvasEdit? = null
+        private set
+    private var editDragging = false
+    private var editStartX = 0f
+    private var editStartY = 0f
+    private val cropShade = Paint().apply { color = 0x99000000.toInt() }
+    private val cropOutline = Paint().apply { color = 0xfff3b366.toInt(); style = Paint.Style.STROKE }
 
     private val viewport = Viewport()
     val angle get() = viewport.angle
@@ -62,6 +70,7 @@ internal class TracingView(context: Context) : View(context) {
     private val cursorPaint = Paint().apply { style = Paint.Style.STROKE }
     private val canvasBounds = RectF()
     private val clip = Path()
+    private val transformOutline = android.graphics.Matrix()
     private val footprint = Path()
     private val documentPoint = FloatArray(2)
 
@@ -84,14 +93,15 @@ internal class TracingView(context: Context) : View(context) {
     fun open(doc: DrawingDocument) {
         cancelInteraction()
         document = doc
-        canvasBounds.set(0f, 0f, doc.width.toFloat(), doc.height.toFloat())
+        edit = null
+        canvasBounds.set(doc.bounds)
         fitAndReset()
     }
 
     fun fitAndReset() {
         val doc = document ?: return
         if (width == 0 || height == 0) return
-        viewport.fit(fitScale(doc), width, height, doc.width, doc.height)
+        viewport.fit(fitScale(doc), width, height, doc.width, doc.height, doc.bounds.left, doc.bounds.top)
         onViewportChanged()
         clearCursor()
     }
@@ -102,14 +112,69 @@ internal class TracingView(context: Context) : View(context) {
         clearCursor()
     }
 
+    fun beginTransform(layer: DrawingLayer) {
+        if (layer.locked) return
+        cancelInteraction()
+        edit = CanvasEdit.Transform(layer)
+        onEditChanged()
+        invalidate()
+    }
+
+    fun beginCrop() {
+        val doc = document ?: return
+        cancelInteraction()
+        edit = CanvasEdit.Crop(doc.bounds)
+        onEditChanged()
+        invalidate()
+    }
+
+    fun applyEdit(): Boolean {
+        val doc = document ?: return false
+        cancelInteraction()
+        val accepted = when (val draft = edit) {
+            is CanvasEdit.Transform -> doc.transform(draft.layer, draft.placement)
+            is CanvasEdit.Crop -> doc.crop(draft.bounds)
+            null -> false
+        }
+        if (accepted) {
+            syncBounds()
+            discardEdit()
+        }
+        return accepted
+    }
+
+    fun discardEdit() {
+        cancelInteraction()
+        edit = null
+        onEditChanged()
+        invalidate()
+    }
+
+    private fun syncBounds() {
+        val doc = document ?: return
+        if (canvasBounds.left != doc.bounds.left.toFloat() || canvasBounds.top != doc.bounds.top.toFloat() ||
+            canvasBounds.width() != doc.width.toFloat() || canvasBounds.height() != doc.height.toFloat()
+        ) {
+            canvasBounds.set(doc.bounds)
+            fitAndReset()
+        }
+    }
+
     fun cancelInteraction() {
         document?.finishStroke(commit = false)
+        cancelEditDrag()
         endGesture()
+    }
+
+    private fun cancelEditDrag() {
+        if (editDragging) edit?.restoreDrag()
+        editDragging = false
     }
 
     fun undo() {
         cancelInteraction()
         document?.undo()
+        syncBounds()
         onChanged()
         invalidate()
     }
@@ -117,6 +182,7 @@ internal class TracingView(context: Context) : View(context) {
     fun redo() {
         cancelInteraction()
         document?.redo()
+        syncBounds()
         onChanged()
         invalidate()
     }
@@ -140,9 +206,34 @@ internal class TracingView(context: Context) : View(context) {
         val showPhoto = doc.importedPhoto?.let { it.visible && it.opacity > 0 } == true
         if (showPhoto) canvas.drawColor(Color.WHITE) else canvas.drawPaint(checkerPaint)
         canvas.concat(viewport.matrix)
-        doc.render(canvas, bitmapPaint)
+        val transform = edit as? CanvasEdit.Transform
+        doc.render(canvas, bitmapPaint, previewLayer = transform?.layer, previewPlacement = transform?.placement)
+        val crop = edit as? CanvasEdit.Crop
+        if (crop != null) {
+            val shade = canvas.save()
+            canvas.clipOutRect(crop.bounds)
+            canvas.drawRect(canvasBounds, cropShade)
+            canvas.restoreToCount(shade)
+        }
         if (cursorVisible) drawCursor(canvas)
         canvas.restoreToCount(saved)
+        if (crop != null) {
+            val border = canvas.save()
+            canvas.concat(viewport.matrix)
+            cropOutline.strokeWidth = 2f * densityScale / scale
+            canvas.drawRect(crop.bounds, cropOutline)
+            canvas.restoreToCount(border)
+        }
+        if (transform != null) {
+            val border = canvas.save()
+            canvas.concat(viewport.matrix)
+            val raster = transform.layer.raster
+            transform.placement.writeMatrix(transformOutline, raster.width, raster.height)
+            canvas.concat(transformOutline)
+            cropOutline.strokeWidth = 2f * densityScale / (scale * transform.placement.scale)
+            canvas.drawRect(0f, 0f, raster.width.toFloat(), raster.height.toFloat(), cropOutline)
+            canvas.restoreToCount(border)
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -152,8 +243,17 @@ internal class TracingView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 cancelInteraction()
                 drawingTouch = event.getPointerId(0)
-                updateCursor(event.x, event.y, event.getToolType(0))
-                if (tool != Tool.EYEDROPPER) {
+                val draft = edit
+                if (draft != null) {
+                    viewport.toDocument(event.x, event.y, documentPoint)
+                    editStartX = documentPoint[0]
+                    editStartY = documentPoint[1]
+                    draft.beginDrag(editStartX, editStartY)
+                    editDragging = true
+                } else {
+                    updateCursor(event.x, event.y, event.getToolType(0))
+                }
+                if (draft == null && tool != Tool.EYEDROPPER) {
                     if (!doc.beginStroke(cursorX, cursorY, diameter, if (tool == Tool.ERASER) 0 else color)) {
                         onCannotDraw()
                     }
@@ -162,6 +262,7 @@ internal class TracingView(context: Context) : View(context) {
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (!navigating) {
                     doc.finishStroke(commit = false)
+                    cancelEditDrag()
                     drawingTouch = MotionEvent.INVALID_POINTER_ID
                     navigating = true
                     clearCursor()
@@ -170,6 +271,7 @@ internal class TracingView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (navigating) moveViewport(doc, event)
+                else if (edit != null) moveEdit(event)
                 else extendStroke(doc, event)
             }
             MotionEvent.ACTION_POINTER_UP -> {
@@ -179,7 +281,10 @@ internal class TracingView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP -> {
-                if (!navigating && drawingTouch != MotionEvent.INVALID_POINTER_ID) {
+                if (!navigating && edit != null) {
+                    moveEdit(event)
+                    editDragging = false
+                } else if (!navigating && drawingTouch != MotionEvent.INVALID_POINTER_ID) {
                     extendStroke(doc, event)
                     if (tool == Tool.EYEDROPPER) {
                         val source = doc.importedPhoto ?: doc.selected
@@ -200,7 +305,7 @@ internal class TracingView(context: Context) : View(context) {
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
-        if (document != null && isEnabled &&
+        if (document != null && isEnabled && edit == null &&
             (event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS ||
                 event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER)
         ) {
@@ -215,6 +320,16 @@ internal class TracingView(context: Context) : View(context) {
     override fun performClick(): Boolean {
         super.performClick()
         return true
+    }
+
+    private fun moveEdit(event: MotionEvent) {
+        if (!editDragging) return
+        val index = event.findPointerIndex(drawingTouch)
+        if (index < 0) return
+        viewport.toDocument(event.getX(index), event.getY(index), documentPoint)
+        val x = documentPoint[0]
+        val y = documentPoint[1]
+        edit?.move(x - editStartX, y - editStartY, x, y)
     }
 
     private fun extendStroke(doc: DrawingDocument, event: MotionEvent) {
@@ -246,8 +361,8 @@ internal class TracingView(context: Context) : View(context) {
         }
         viewport.toDocument(screenX, screenY, documentPoint)
         // A brush can overlap the image from outside. Bound the off-canvas line work.
-        cursorX = floor(documentPoint[0]).toInt().coerceIn(-diameter, doc.width - 1 + diameter)
-        cursorY = floor(documentPoint[1]).toInt().coerceIn(-diameter, doc.height - 1 + diameter)
+        cursorX = floor(documentPoint[0]).toInt().coerceIn(doc.bounds.left - diameter, doc.bounds.right - 1 + diameter)
+        cursorY = floor(documentPoint[1]).toInt().coerceIn(doc.bounds.top - diameter, doc.bounds.bottom - 1 + diameter)
         cursorVisible = true
     }
 

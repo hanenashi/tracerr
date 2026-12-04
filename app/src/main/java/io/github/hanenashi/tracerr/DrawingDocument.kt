@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Rect
 import android.graphics.Paint
 import android.net.Uri
 import java.io.IOException
@@ -24,12 +26,26 @@ internal class DrawingLayer(
     var opacity: Int = 100,
     var locked: Boolean = false,
     var exportIncluded: Boolean = true,
+    var placement: LayerPlacement = LayerPlacement(),
 ) {
     val bytes: Long
         get() = (raster.content?.allocationByteCount ?: 0).toLong() +
             (straightSource?.allocationByteCount ?: 0)
 
     fun pixel(x: Int, y: Int): Int {
+        val point = floatArrayOf(x + .5f, y + .5f)
+        toLocal(point)
+        return localPixel(kotlin.math.floor(point[0]).toInt(), kotlin.math.floor(point[1]).toInt())
+    }
+
+    fun toLocal(point: FloatArray) {
+        val transform = Matrix()
+        placement.writeMatrix(transform, raster.width, raster.height)
+        val inverse = Matrix()
+        if (transform.invert(inverse)) inverse.mapPoints(point)
+    }
+
+    fun localPixel(x: Int, y: Int): Int {
         if (x !in 0 until raster.width || y !in 0 until raster.height) return 0
         val pixel = raster.content?.getPixel(x, y) ?: return 0
         val alpha = pixel ushr 24
@@ -39,11 +55,18 @@ internal class DrawingLayer(
 }
 
 internal class DrawingDocument private constructor(
-    val width: Int,
-    val height: Int,
+    width: Int,
+    height: Int,
     photo: DrawingLayer,
     defaults: ImportDefaults,
 ) {
+    var bounds = Rect(0, 0, width, height)
+        private set
+    val width get() = bounds.width()
+    val height get() = bounds.height()
+
+    private data class PixelState(val raster: RasterLayer, val source: Bitmap?, val placement: LayerPlacement)
+    private data class ActiveStroke(val layer: DrawingLayer, val before: PixelState?)
     private val history = EditHistory()
     private val stack = mutableListOf(photo)
     val layers: List<DrawingLayer> get() = stack
@@ -52,7 +75,7 @@ internal class DrawingDocument private constructor(
     private var layerNumber = 0
     var selected: DrawingLayer? = photo
         private set
-    private var strokeLayer: DrawingLayer? = null
+    private var stroke: ActiveStroke? = null
 
     val canUndo get() = history.canUndo
     val canRedo get() = history.canRedo
@@ -147,43 +170,127 @@ internal class DrawingDocument private constructor(
         history.record(EditHistory.Edit(undo = { apply(previous) }, redo = { apply(next) }))
     }
 
+    fun transform(layer: DrawingLayer, placement: LayerPlacement): Boolean {
+        if (layer !in stack || layer.locked || !validPlacement(placement)) return false
+        change(layer, layer.placement, placement) { layer.placement = it }
+        return true
+    }
+
+    fun crop(next: Rect): Boolean {
+        if (next.width() !in 1..8192 || next.height() !in 1..8192 ||
+            next.width().toLong() * next.height() > minOf(16_000_000L, Runtime.getRuntime().maxMemory() / 16) ||
+            listOf(next.left, next.top, next.right, next.bottom).any { it !in -32768..32768 }
+        ) return false
+        if (next == bounds) return true
+        val previous = bounds
+        val applied = Rect(next)
+        bounds = applied
+        history.record(EditHistory.Edit(undo = { bounds = previous }, redo = { bounds = applied }))
+        return true
+    }
+
     fun beginStroke(x: Int, y: Int, diameter: Int, color: Int): Boolean {
         val layer = selected?.takeIf { !it.locked && it.visible } ?: return false
-        if (!layer.raster.hasMutablePixels && !canAllocate(layer.raster.width, layer.raster.height)) return false
-        layer.raster.begin(x, y, diameter, color)
-        strokeLayer = layer
+        if (color == 0 && layer.raster.content == null) return true
+        val raster = layer.raster
+        val extent = layer.placement.extent(raster.width, raster.height)
+        var before: PixelState? = null
+        if (!layer.placement.pixelAligned || !extent.contains(bounds)) {
+            val next = Rect(bounds)
+            if (raster.content != null) next.union(extent)
+            if (!canAllocate(next.width(), next.height())) return false
+            val pixels = RasterLayer(next.width(), next.height())
+            val target = Canvas(pixels.bitmap)
+            target.translate(-next.left.toFloat(), -next.top.toFloat())
+            renderLayer(target, raster, layer.placement, Paint().apply { isFilterBitmap = false })
+            before = layer.pixelState()
+            layer.restore(PixelState(pixels, null, LayerPlacement(next.left.toFloat(), next.top.toFloat())))
+        } else if (!raster.hasMutablePixels && !canAllocate(raster.width, raster.height)) {
+            return false
+        }
+        val left = layer.placement.x.toInt()
+        val top = layer.placement.y.toInt()
+        val localClip = Rect(bounds).apply { offset(-left, -top) }
+        layer.raster.begin(x - left, y - top, diameter, color, localClip)
+        stroke = ActiveStroke(layer, before)
         return true
     }
 
     fun moveStroke(x: Int, y: Int) {
-        strokeLayer?.raster?.move(x, y)
+        val layer = stroke?.layer ?: return
+        layer.raster.move(x - layer.placement.x.toInt(), y - layer.placement.y.toInt())
     }
 
     fun finishStroke(commit: Boolean) {
-        val layer = strokeLayer ?: return
-        strokeLayer = null
-        layer.raster.finishEdit(commit)?.let(history::record)
+        val active = stroke ?: return
+        stroke = null
+        val layer = active.layer
+        val before = active.before
+        val edit = layer.raster.finishEdit(commit)
+        if (before == null) {
+            edit?.let(history::record)
+        } else if (edit == null) {
+            layer.restore(before)
+        } else {
+            val after = layer.pixelState()
+            history.record(EditHistory.Edit(
+                before.bytes() + edit.bytes,
+                undo = { edit.undo(); layer.restore(before) },
+                redo = { layer.restore(after); edit.redo() },
+            ))
+        }
     }
+
+    private fun DrawingLayer.pixelState() = PixelState(raster, straightSource, placement)
+
+    private fun DrawingLayer.restore(state: PixelState) {
+        raster = state.raster
+        straightSource = state.source
+        placement = state.placement
+    }
+
+    private fun PixelState.bytes() =
+        (raster.content?.allocationByteCount ?: 0).toLong() + (source?.allocationByteCount ?: 0)
 
     fun undo() = history.undo()
     fun redo() = history.redo()
 
-    fun render(canvas: Canvas, paint: Paint, exporting: Boolean = false) {
+    fun render(
+        canvas: Canvas, paint: Paint, exporting: Boolean = false,
+        previewLayer: DrawingLayer? = null, previewPlacement: LayerPlacement? = null,
+    ) {
         for (layer in stack) {
             if (!layer.visible || layer.opacity == 0 || (exporting && !layer.exportIncluded)) continue
-            val bitmap = layer.raster.content ?: continue
             paint.alpha = (layer.opacity * 255 + 50) / 100
-            canvas.drawBitmap(bitmap, 0f, 0f, paint)
+            val placement = if (layer === previewLayer) previewPlacement ?: layer.placement else layer.placement
+            renderLayer(canvas, layer.raster, placement, paint)
         }
         paint.alpha = 255
     }
+
+    private fun renderLayer(canvas: Canvas, raster: RasterLayer, placement: LayerPlacement, paint: Paint) {
+        val bitmap = raster.content ?: return
+        if (placement.pixelAligned) {
+            canvas.drawBitmap(bitmap, placement.x, placement.y, paint)
+        } else {
+            val matrix = Matrix()
+            placement.writeMatrix(matrix, raster.width, raster.height)
+            canvas.drawBitmap(bitmap, matrix, paint)
+        }
+    }
+
+    private fun validPlacement(placement: LayerPlacement): Boolean =
+        placement.x in -16384f..16384f && placement.y in -16384f..16384f &&
+            placement.scale in .05f..8f && placement.angle in -180f..180f
 
     fun export(resolver: ContentResolver, uri: Uri) {
         val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException("Could not open the export file.")
         stream.use {
             val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             try {
-                render(Canvas(image), Paint().apply { isFilterBitmap = false }, exporting = true)
+                val canvas = Canvas(image)
+                canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+                render(canvas, Paint().apply { isFilterBitmap = false }, exporting = true)
                 if (!image.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("Could not write the PNG.")
             } finally {
                 image.recycle()
@@ -191,9 +298,13 @@ internal class DrawingDocument private constructor(
         }
     }
 
-    private fun emptyLayer() = DrawingLayer("Layer ${++layerNumber}", RasterLayer(width, height))
+    private fun emptyLayer() = DrawingLayer(
+        "Layer ${++layerNumber}", RasterLayer(width, height),
+        placement = LayerPlacement(bounds.left.toFloat(), bounds.top.toFloat()),
+    )
 
     private fun canAllocate(width: Int, height: Int): Boolean {
+        if (width !in 1..8192 || height !in 1..8192) return false
         // Reserve a canvas-sized PNG buffer and room for stroke snapshots and the viewport.
         val bytes = (this.width.toLong() * this.height + width.toLong() * height) * 4
         return stack.sumOf { it.bytes } + history.bytes + bytes <= Runtime.getRuntime().maxMemory() * 4 / 5

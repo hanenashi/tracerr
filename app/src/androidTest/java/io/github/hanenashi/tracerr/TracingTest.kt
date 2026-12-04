@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
@@ -232,6 +233,66 @@ class TracingTest {
         assertEquals(0, photo.pixel(30, 20))
         doc.undo()
         assertEquals(REFERENCE_COLOUR, photo.pixel(30, 20))
+    }
+
+    @Test
+    fun transformsAndCropPreservePixelsAndUndoIndependently() = onUi { context ->
+        val doc = reference(context)
+        val layer = checkNotNull(doc.selected)
+        val photo = checkNotNull(doc.importedPhoto)
+        assertFalse(doc.transform(photo, LayerPlacement(3f, 4f)))
+        assertTrue(doc.beginStroke(30, 20, 1, Color.RED))
+        doc.finishStroke(true)
+
+        val view = TracingView(context)
+        view.layout(0, 0, 360, 360)
+        view.open(doc)
+        view.beginTransform(layer)
+        val placement = LayerPlacement(2f, 3f, 2f, 90f)
+        (view.edit as CanvasEdit.Transform).placement = placement
+        assertEquals(LayerPlacement(), layer.placement)
+        view.discardEdit()
+        assertEquals(Color.RED, layer.pixel(30, 20))
+        view.beginTransform(layer)
+        (view.edit as CanvasEdit.Transform).placement = placement
+        assertTrue(view.applyEdit())
+        assertEquals(Color.RED, layer.pixel(31, 24))
+        assertEquals(0, layer.pixel(15, 12))
+        assertEquals(Color.RED, layer.raster.bitmap.getPixel(30, 20))
+
+        view.beginCrop()
+        (view.edit as CanvasEdit.Crop).bounds = Rect(30, 23, 34, 27)
+        assertEquals(60, doc.width)
+        assertTrue(view.applyEdit())
+        val output = File.createTempFile("tracerr-crop-", ".png", context.cacheDir)
+        try {
+            doc.export(context.contentResolver, Uri.fromFile(output))
+            val png = BitmapFactory.decodeFile(output.path)
+            assertEquals(4, png.width)
+            assertEquals(4, png.height)
+            assertEquals(Color.RED, png.getPixel(1, 1))
+            assertEquals(0, png.getPixel(3, 3))
+        } finally {
+            output.delete()
+        }
+
+        assertTrue(doc.beginStroke(33, 26, 1, Color.BLUE))
+        doc.moveStroke(39, 26)
+        doc.finishStroke(true)
+        assertEquals(Color.BLUE, layer.pixel(33, 26))
+        assertEquals(0, layer.pixel(34, 26))
+        assertEquals(Color.RED, layer.pixel(31, 24))
+        doc.undo()
+        assertEquals(placement, layer.placement)
+        assertEquals(0, layer.pixel(33, 26))
+        doc.redo()
+        assertEquals(Color.BLUE, layer.pixel(33, 26))
+        doc.undo()
+        doc.undo()
+        assertEquals(60, doc.width)
+        assertEquals(Color.RED, layer.pixel(31, 24))
+        doc.undo()
+        assertEquals(Color.RED, layer.pixel(30, 20))
     }
 
     private fun onUi(test: (Context) -> Unit) {

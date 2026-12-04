@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Rect
+import android.text.InputType
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -43,6 +45,8 @@ class MainActivity : Activity() {
     private lateinit var size: Button
     private lateinit var angle: Button
     private lateinit var fit: Button
+    private lateinit var toolBar: LinearLayout
+    private lateinit var editBar: LinearLayout
 
     private val swatchColor = GradientDrawable()
     private var busy = false
@@ -79,7 +83,7 @@ class MainActivity : Activity() {
         layers = top.button("Layers", "Show layers", ::showLayers)
         settings = top.button("Settings", "Tracing settings", ::showSettings)
 
-        val bottom = toolbar()
+        val bottom = toolbar().also { toolBar = it }
         pencil = bottom.button("Pencil", "Pencil") { selectTool(TracingView.Tool.PENCIL) }
         eraser = bottom.button("Eraser", "Eraser") { selectTool(TracingView.Tool.ERASER) }
         picker = bottom.button("Pick", "Sample original reference colour") { selectTool(TracingView.Tool.EYEDROPPER) }
@@ -102,6 +106,8 @@ class MainActivity : Activity() {
             addView(top, LinearLayout.LayoutParams(-1, dp(48)))
             addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(bottom, LinearLayout.LayoutParams(-1, dp(48)))
+            editBar = toolbar().apply { visibility = View.GONE }
+            addView(editBar, LinearLayout.LayoutParams(-1, dp(48)))
         }
         root.setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
@@ -115,6 +121,7 @@ class MainActivity : Activity() {
         setContentView(root)
         canvas.onChanged = ::refresh
         canvas.onViewportChanged = ::refreshAngle
+        canvas.onEditChanged = ::refreshEditBar
         canvas.onSampled = {
             canvas.color = it
             selectTool(TracingView.Tool.PENCIL)
@@ -300,6 +307,7 @@ class MainActivity : Activity() {
         canvas.cancelInteraction()
         val content = dialogContent()
         val scroll = ScrollView(this).apply { addView(content) }
+        lateinit var dialog: AlertDialog
         fun rebuild() {
             content.removeAllViews()
             val selected = doc.selected
@@ -364,18 +372,29 @@ class MainActivity : Activity() {
                     doc.delete(selected); updateDocument(); rebuild()
                 }.isEnabled = !selected.locked
                 content.addView(editing)
+                content.addView(Button(this).apply {
+                    text = "Transform selected layer"
+                    isEnabled = !selected.locked
+                    setOnClickListener {
+                        dialog.dismiss()
+                        canvas.beginTransform(selected)
+                    }
+                })
                 content.toggle("Include in PNG", selected.exportIncluded) {
                     doc.setExportIncluded(selected, it)
                     updateDocument()
                 }
             }
-            content.addView(Button(this).apply {
-                text = "Add layer"
-                setOnClickListener { doc.add(); updateDocument(); rebuild() }
-            })
+            val actions = toolbar()
+            actions.button("Add layer", "Add drawing layer") { doc.add(); updateDocument(); rebuild() }
+            actions.button("Crop canvas", "Crop canvas") {
+                dialog.dismiss()
+                canvas.beginCrop()
+            }
+            content.addView(actions)
         }
         rebuild()
-        AlertDialog.Builder(this).setTitle("Layers").setView(scroll)
+        dialog = AlertDialog.Builder(this).setTitle("Layers").setView(scroll)
             .setPositiveButton("Done", null).show()
     }
 
@@ -386,6 +405,90 @@ class MainActivity : Activity() {
             minHeight = dp(48)
             setOnCheckedChangeListener { _, value -> update(value) }
         })
+    }
+
+    private fun refreshEditBar() {
+        val edit = canvas.edit
+        editBar.removeAllViews()
+        toolBar.visibility = if (edit == null) View.VISIBLE else View.GONE
+        editBar.visibility = if (edit == null) View.GONE else View.VISIBLE
+        when (edit) {
+            is CanvasEdit.Transform -> {
+                editBar.button("Scale", "Scale layer") { transformSlider(edit, scale = true) }
+                editBar.button("Angle", "Rotate layer") { transformSlider(edit, scale = false) }
+            }
+            is CanvasEdit.Crop -> editBar.button("Bounds", "Set crop bounds in pixels") { showCropBounds(edit) }
+            null -> Unit
+        }
+        if (edit != null) {
+            editBar.button("Fit", "Fit canvas and reset viewport", canvas::fitAndReset)
+            editBar.button("Apply", "Apply canvas edit") {
+                if (!canvas.applyEdit()) notify("Choose valid bounds or an unlocked layer.")
+            }
+            editBar.button("Cancel", "Discard canvas edit", canvas::discardEdit)
+        }
+        refresh()
+    }
+
+    private fun transformSlider(edit: CanvasEdit.Transform, scale: Boolean) {
+        val before = edit.placement
+        val content = dialogContent()
+        if (scale) {
+            content.slider("Uniform scale", "%", 5, 800, (before.scale * 100).roundToInt()) {
+                edit.placement = edit.placement.copy(scale = it / 100f)
+                canvas.invalidate()
+            }
+        } else {
+            content.slider("Layer angle", "°", -180, 180, before.angle.roundToInt()) {
+                edit.placement = edit.placement.copy(angle = it.toFloat())
+                canvas.invalidate()
+            }
+        }
+        val restore = {
+            edit.placement = before
+            canvas.invalidate()
+        }
+        AlertDialog.Builder(this).setTitle(edit.layer.name).setView(content)
+            .setNegativeButton("Cancel") { _, _ -> restore() }
+            .setOnCancelListener { restore() }
+            .setPositiveButton("Done", null).show()
+    }
+
+    private fun showCropBounds(edit: CanvasEdit.Crop) {
+        val content = dialogContent()
+        val bounds = edit.bounds
+        fun addField(label: String, initial: Int) = EditText(this).apply {
+            hint = label
+            contentDescription = label
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+            setSingleLine()
+            setText(initial.toString())
+            content.addView(TextView(this@MainActivity).apply { text = label })
+            content.addView(this)
+        }
+        val left = addField("Left (px)", bounds.left)
+        val top = addField("Top (px)", bounds.top)
+        val width = addField("Width (px)", bounds.width())
+        val height = addField("Height (px)", bounds.height())
+        val scroll = ScrollView(this).apply { addView(content) }
+        val dialog = AlertDialog.Builder(this).setTitle("Canvas bounds").setView(scroll)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Preview", null).show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val x = left.text.toString().toIntOrNull()
+            val y = top.text.toString().toIntOrNull()
+            val w = width.text.toString().toIntOrNull()
+            val h = height.text.toString().toIntOrNull()
+            if (x == null || x !in -32768..32767 || y == null || y !in -32768..32767 ||
+                w == null || w !in 1..8192 || h == null || h !in 1..8192
+            ) {
+                notify("Enter a valid position and dimensions from 1 to 8192 px.")
+            } else {
+                edit.bounds = Rect(x, y, x + w, y + h)
+                canvas.invalidate()
+                dialog.dismiss()
+            }
+        }
     }
 
     private fun showAngles() {
@@ -411,13 +514,14 @@ class MainActivity : Activity() {
         empty.isEnabled = !busy
         empty.text = if (busy) "Opening photo…" else "Open a photo to start tracing"
         empty.visibility = if (doc == null) View.VISIBLE else View.GONE
-        open.isEnabled = !busy
-        export.isEnabled = active
-        undo.isEnabled = active && doc?.canUndo == true
-        redo.isEnabled = active && doc?.canRedo == true
-        for (control in listOf(layers, pencil, eraser, picker, size, angle, fit)) control.isEnabled = active
-        settings.isEnabled = !busy
-        photo.isEnabled = active && doc?.importedPhoto != null
+        val idle = !busy && canvas.edit == null
+        open.isEnabled = idle
+        export.isEnabled = active && idle
+        undo.isEnabled = active && idle && doc?.canUndo == true
+        redo.isEnabled = active && idle && doc?.canRedo == true
+        for (control in listOf(layers, pencil, eraser, picker, size, angle, fit)) control.isEnabled = active && idle
+        settings.isEnabled = idle
+        photo.isEnabled = active && idle && doc?.importedPhoto != null
         photo.mark(doc?.importedPhoto?.visible == true)
         pencil.mark(canvas.tool == TracingView.Tool.PENCIL)
         eraser.mark(canvas.tool == TracingView.Tool.ERASER)
@@ -497,6 +601,11 @@ class MainActivity : Activity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    @Deprecated("Back handling for active canvas edits.")
+    override fun onBackPressed() {
+        if (canvas.edit != null) canvas.discardEdit() else super.onBackPressed()
+    }
 
     override fun onPause() {
         canvas.cancelInteraction()

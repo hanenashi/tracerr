@@ -17,11 +17,14 @@ internal class Viewport {
     private var x = 0f
     private var y = 0f
 
-    fun fit(fitScale: Float, viewWidth: Int, viewHeight: Int, docWidth: Int, docHeight: Int) {
+    fun fit(
+        fitScale: Float, viewWidth: Int, viewHeight: Int,
+        docWidth: Int, docHeight: Int, originX: Int = 0, originY: Int = 0,
+    ) {
         scale = fitScale
         angle = 0f
-        x = (viewWidth - docWidth * scale) / 2f
-        y = (viewHeight - docHeight * scale) / 2f
+        x = (viewWidth - docWidth * scale) / 2f - originX * scale
+        y = (viewHeight - docHeight * scale) / 2f - originY * scale
         update()
     }
 
