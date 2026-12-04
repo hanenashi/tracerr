@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
@@ -333,6 +334,51 @@ class TracingTest {
         send(view, MotionEvent.ACTION_UP, moved)
         assertEquals(Color.BLACK, layer.pixel(30, 20))
         assertTrue(layer.raster.bitmap.pixels().any { it == Color.RED })
+    }
+
+    @Test
+    fun liveLoupeAndReleaseAgreeAcrossSourceRotationZoomAndOffset() = onUi { context ->
+        val doc = reference(context)
+        val view = TracingView(context)
+        view.layout(0, 0, 360, 360)
+        view.open(doc)
+        val drawing = checkNotNull(doc.selected)
+        val photo = checkNotNull(doc.importedPhoto)
+        assertTrue(doc.beginStroke(30, 20, 1, Color.GREEN))
+        doc.finishStroke(true)
+        doc.setLocked(drawing, true)
+        doc.setVisible(photo, false)
+        view.tool = TracingView.Tool.EYEDROPPER
+        view.offset = 20
+        view.offsetDirection = TracingView.OffsetDirection.RIGHT
+        pinchAtCenter(view)
+        view.rotateTo(37f)
+        val delta = view.scale / 2f
+        val rad = Math.toRadians(37.0)
+        val x = 180f + (delta * (kotlin.math.cos(rad) - kotlin.math.sin(rad))).toFloat()
+        val y = 180f + (delta * (kotlin.math.sin(rad) + kotlin.math.cos(rad))).toFloat()
+        val finger = Contact(0, x - (20 * context.resources.displayMetrics.density), y)
+        var committed: Int? = null
+        view.onSampled = { committed = it }
+        val destination = Bitmap.createBitmap(360, 360, Bitmap.Config.ARGB_8888)
+        for ((source, expected) in listOf(
+            EyedropperLoupe.Source.PHOTO to REFERENCE_COLOUR,
+            EyedropperLoupe.Source.SELECTED to Color.GREEN,
+            EyedropperLoupe.Source.COMPOSITE to Color.GREEN,
+        )) {
+            view.pickerSource = source
+            send(view, MotionEvent.ACTION_DOWN, finger.copy(x = finger.x - 20f))
+            send(view, MotionEvent.ACTION_MOVE, finger)
+            assertEquals(expected, view.previewedColour)
+            view.draw(Canvas(destination))
+            send(view, MotionEvent.ACTION_UP, finger)
+            assertEquals(expected, committed)
+            assertEquals(null, view.previewedColour)
+        }
+        assertFalse(doc.canRedo)
+        assertEquals(Color.GREEN, drawing.pixel(30, 20))
+        doc.undo()
+        assertTrue(photo.visible)
     }
 
     private fun onUi(test: (Context) -> Unit) {

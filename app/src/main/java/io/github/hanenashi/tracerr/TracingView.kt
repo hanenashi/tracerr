@@ -37,6 +37,11 @@ internal class TracingView(context: Context) : View(context) {
     var color = Color.BLACK
     var rotationLocked = false
     var previewOffset = true
+    var pickerSource = EyedropperLoupe.Source.PHOTO
+        set(value) {
+            field = value
+            clearCursor()
+        }
     var offset = 0
         set(value) {
             field = value
@@ -67,6 +72,11 @@ internal class TracingView(context: Context) : View(context) {
     val scale get() = viewport.scale
 
     private val densityScale = resources.displayMetrics.density
+    private val loupe = EyedropperLoupe(densityScale)
+    val previewedColour get() = loupe.colour
+    private var fingerX = 0f
+    private var fingerY = 0f
+    private val cursorOnScreen = FloatArray(2)
     private val bitmapPaint = Paint().apply { isFilterBitmap = false }
     private val checkerPaint = Paint().apply { shader = checkerShader() }
     private val cursorPaint = Paint().apply { style = Paint.Style.STROKE }
@@ -241,6 +251,12 @@ internal class TracingView(context: Context) : View(context) {
             canvas.drawRect(0f, 0f, raster.width.toFloat(), raster.height.toFloat(), cropOutline)
             canvas.restoreToCount(border)
         }
+        if (cursorVisible && tool == Tool.EYEDROPPER) {
+            cursorOnScreen[0] = cursorX + .5f
+            cursorOnScreen[1] = cursorY + .5f
+            viewport.matrix.mapPoints(cursorOnScreen)
+            loupe.draw(canvas, width, height, fingerX, fingerY, cursorOnScreen[0], cursorOnScreen[1])
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -297,9 +313,7 @@ internal class TracingView(context: Context) : View(context) {
                 } else if (!navigating && drawingTouch != MotionEvent.INVALID_POINTER_ID) {
                     continueTouch(doc, event, releasing = true)
                     if (tool == Tool.EYEDROPPER) {
-                        val source = doc.importedPhoto ?: doc.selected
-                        val pixel = source?.pixel(cursorX, cursorY) ?: 0
-                        if (pixel ushr 24 != 0) onSampled(pixel or 0xff000000.toInt()) else onEmptySample()
+                        loupe.colour?.let(onSampled) ?: onEmptySample()
                     } else {
                         doc.finishStroke(commit = true)
                     }
@@ -372,6 +386,8 @@ internal class TracingView(context: Context) : View(context) {
 
     private fun updateCursor(x: Float, y: Float, pointerType: Int) {
         val doc = document ?: return
+        fingerX = x
+        fingerY = y
         var screenX = x
         var screenY = y
         if (pointerType == MotionEvent.TOOL_TYPE_FINGER) {
@@ -388,6 +404,7 @@ internal class TracingView(context: Context) : View(context) {
         cursorX = floor(documentPoint[0]).toInt().coerceIn(doc.bounds.left - diameter, doc.bounds.right - 1 + diameter)
         cursorY = floor(documentPoint[1]).toInt().coerceIn(doc.bounds.top - diameter, doc.bounds.bottom - 1 + diameter)
         cursorVisible = true
+        if (tool == Tool.EYEDROPPER) loupe.update(doc, pickerSource, cursorX, cursorY)
     }
 
     private fun moveViewport(doc: DrawingDocument, event: MotionEvent) {
@@ -438,6 +455,7 @@ internal class TracingView(context: Context) : View(context) {
 
     private fun clearCursor() {
         cursorVisible = false
+        loupe.clear()
         invalidate()
     }
 

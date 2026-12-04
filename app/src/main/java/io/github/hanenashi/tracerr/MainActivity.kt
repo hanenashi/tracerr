@@ -1,5 +1,6 @@
 package io.github.hanenashi.tracerr
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
@@ -23,6 +24,8 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -50,6 +53,7 @@ class MainActivity : Activity() {
 
     private val swatchColor = GradientDrawable()
     private var busy = false
+    private var unregisterEditBack: (() -> Unit)? = null
     private val preferences by lazy { getSharedPreferences("tracing", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,7 +91,8 @@ class MainActivity : Activity() {
         val bottom = toolbar().also { toolBar = it }
         pencil = bottom.button("Pencil", "Pencil") { selectTool(TracingView.Tool.PENCIL) }
         eraser = bottom.button("Eraser", "Eraser") { selectTool(TracingView.Tool.ERASER) }
-        picker = bottom.button("Pick", "Sample original reference colour") { selectTool(TracingView.Tool.EYEDROPPER) }
+        picker = bottom.button("Pick", "Pick colour") { selectTool(TracingView.Tool.EYEDROPPER) }
+        picker.setOnLongClickListener { showPickerSource(); true }
         swatch = FrameLayout(this).apply {
             val size = dp(22)
             addView(View(this@MainActivity).apply { background = swatchColor },
@@ -135,7 +140,7 @@ class MainActivity : Activity() {
                 else -> "This layer needs more drawing memory."
             })
         }
-        canvas.onEmptySample = { notify("Point at a nontransparent reference pixel to pick its colour.") }
+        canvas.onEmptySample = { notify("Point at a nontransparent pixel in the chosen source.") }
         refresh()
     }
 
@@ -245,6 +250,17 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this).setTitle("Brush size").setView(content)
             .setPositiveButton("Done", null).show()
+    }
+
+    private fun showPickerSource() {
+        val sources = EyedropperLoupe.Source.entries
+        AlertDialog.Builder(this).setTitle("Eyedropper source")
+            .setSingleChoiceItems(sources.map { it.label }.toTypedArray(), canvas.pickerSource.ordinal) { dialog, selected ->
+                canvas.pickerSource = sources[selected]
+                selectTool(TracingView.Tool.EYEDROPPER)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun showSettings() {
@@ -414,6 +430,15 @@ class MainActivity : Activity() {
 
     private fun refreshEditBar() {
         val edit = canvas.edit
+        if (edit == null) {
+            unregisterEditBack?.invoke()
+            unregisterEditBack = null
+        } else if (Build.VERSION.SDK_INT >= 33 && unregisterEditBack == null) {
+            val dispatcher = onBackInvokedDispatcher
+            val callback = OnBackInvokedCallback { canvas.discardEdit() }
+            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            unregisterEditBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
+        }
         editBar.removeAllViews()
         toolBar.visibility = if (edit == null) View.VISIBLE else View.GONE
         editBar.visibility = if (edit == null) View.GONE else View.VISIBLE
@@ -531,6 +556,7 @@ class MainActivity : Activity() {
         pencil.mark(canvas.tool == TracingView.Tool.PENCIL)
         eraser.mark(canvas.tool == TracingView.Tool.ERASER)
         picker.mark(canvas.tool == TracingView.Tool.EYEDROPPER)
+        picker.contentDescription = "Pick colour · ${canvas.pickerSource.label}. Touch and hold to choose source."
         refreshAngle()
         angle.mark(canvas.rotationLocked)
         size.setLabel("${canvas.diameter} px")
@@ -607,9 +633,11 @@ class MainActivity : Activity() {
 
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
-    @Deprecated("Back handling for active canvas edits.")
+    @SuppressLint("GestureBackNavigation") // Android 13+ uses the callback registered during an edit.
+    @Deprecated("Back handling on Android 12 and earlier.")
     override fun onBackPressed() {
-        if (canvas.edit != null) canvas.discardEdit() else super.onBackPressed()
+        if (Build.VERSION.SDK_INT < 33 && canvas.edit != null) canvas.discardEdit()
+        else super.onBackPressed()
     }
 
     override fun onPause() {
@@ -618,6 +646,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        unregisterEditBack?.invoke()
         io.shutdown()
         super.onDestroy()
     }

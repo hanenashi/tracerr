@@ -234,7 +234,7 @@ internal class DrawingDocument private constructor(
         } else {
             val after = layer.pixelState()
             history.record(EditHistory.Edit(
-                before.bytes() + edit.bytes,
+                maxOf(before.bytes(), after.bytes()) + edit.bytes,
                 undo = { edit.undo(); layer.restore(before) },
                 redo = { layer.restore(after); edit.redo() },
             ))

@@ -1,13 +1,10 @@
-# TRACERR M1
+# TRACERR
 
-TRACERR is an offline Android prototype for manually tracing a photo on a
-single transparent raster layer.
-
-M1 passed the debug build, lint, and four instrumentation tests on the API 35
-emulator. Emulator smoke tests also covered PNG export from the supplied
-PSD reference and a 12 MP EXIF-rotated JPEG. Physical-phone validation is
-pending before M2. See the [development log](development.md) for results and
-the tested APK checksum.
+TRACERR is an offline Android app for manually tracing photos with hard,
+pixel-sharp raster tools. The current prerelease covers M2 layers, canvas
+editing, offset brush preview, and the eyedropper loupe. See
+[Releases](https://github.com/hanenashi/tracerr/releases) for the APK and
+[development.md](development.md) for validation results.
 
 ## Build and install
 
@@ -19,43 +16,64 @@ platform-tools. Set `ANDROID_HOME` to the SDK directory.
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK supports Android 9 (API 28) and newer. Copy the APK onto the phone
-to install it without ADB. With a device or emulator connected, run the same
-build, lint, and instrumentation checks used for the M1 handoff.
+The APK supports Android 9 (API 28) and newer. You can also open the APK on the
+phone to start Android's installer. Export unfinished drawings before updating
+or quitting. M2 keeps documents and undo history in memory.
+
+Run build, lint, and instrumentation checks against an Android emulator or
+an explicitly selected test device.
 
 ```sh
 ./gradlew :app:assembleDebug :app:lintDebug :app:connectedDebugAndroidTest
 ```
 
-## Use the prototype
+## Trace and edit
 
-1. Tap **Open** and choose a photo through Android's file picker. TRACERR keeps
-   the photo's native dimensions after applying its orientation metadata.
-   Imports that exceed the device's memory budget are declined.
-2. Tap **Pick**, then touch the reference to sample its source colour. Set
-   pencil or eraser diameter in document pixels using **px**. Toggle the
-   reference with **Photo** or adjust its opacity in **Settings**.
-3. Pan, pinch, and rotate with two fingers. Adding a second finger cancels the
-   in-progress stroke. Tap the angle to reset it to zero, hold for 90° snap
-   choices, or tap **Fit** to fit and reset. **Settings** contains rotation lock
-   and finger offset (distance and direction). A stylus uses direct positioning.
-4. Tap **PNG** to export the drawing at the original canvas size and orientation.
-   The export preserves transparent pixels and excludes the reference.
-   Export before quitting. M1 keeps the drawing in memory.
+1. Tap **Open** and choose a photo. Import applies the photo’s orientation
+   metadata and keeps the decoded dimensions within a device memory limit.
+   **Settings** controls the lock, visibility, opacity, and whether a drawing
+   layer is added above future imports.
+2. Tap **Layers** to select a layer. The drawer has a thumbnail, visibility
+   and lock controls, plus actions for names, opacity, ordering, clearing and
+   deleting. Unlock a layer before drawing, erasing, clearing, transforming,
+   or deleting it. **Photo** toggles the original photo’s visibility.
+3. Pan, pinch, and rotate with two fingers. Tap the angle to reset it to zero,
+   hold it to snap to a right angle, or tap **Fit** to fit and reset the
+   viewport. **Settings** has rotation lock and finger offset.
+4. Set the pencil or eraser diameter with **px**. With offset preview enabled
+   and a nonzero finger offset, touch to see the footprint. Tap and lift
+   quickly for a dot, or drag past the touch threshold to start a stroke from
+   the displayed footprint. Hold still and lift to preview without marking.
+   A second finger cancels an in-progress stroke. Turn off **Preview offset
+   strokes** for immediate drawing with an offset.
+5. Tap **Pick** and drag to inspect a magnified pixel grid and swatch. Release
+   to pick the highlighted pixel and return to Pencil. Hold **Pick** to select
+   the original photo, the selected layer, or the visible composite. Single
+   layers are sampled independently of their opacity, visibility and lock.
+6. In **Layers**, choose **Transform selected layer** on an unlocked layer.
+   Drag it to move it, or use **Scale** and **Angle**. **Crop canvas** lets you
+   drag a rectangle or enter **Bounds** in pixels. Tap **Apply** or **Cancel**.
+   Undo restores the preceding placement or canvas bounds. A crop retains
+   off-canvas pixels, so expanding the bounds can reveal them again.
+7. Tap **PNG** to export visible layers marked **Include in PNG**. The photo
+   starts excluded. A visible, locked drawing layer still exports when
+   included. PNG uses the current canvas dimensions, transparent background,
+   and document orientation.
 
-The PSD and PNG examples in [assets](assets/) are development fixtures. To try
-the original photo in M1, export the PSD's `Layer 1` or `Layer 1 copy` as a PNG
-in a PSD editor and open the PNG in TRACERR.
+The supplied [assets](assets/) are development fixtures. To try the original
+photo, export `Layer 1` or `Layer 1 copy` from the PSD as a PNG and open it in
+TRACERR.
 
 ## Real-device acceptance
 
-- Draw slowly and rapidly with the 1 px pencil, then erase, undo, and redo.
-  Inspect the exported PNG at pixel zoom.
-- Sample the same reference pixel at 30% and 100% displayed opacity.
-- Compare the cursor and mark at 0°, 90°, and an arbitrary angle, with several
-  zoom levels and offset directions. Check both finger and stylus if available.
-- Switch between one and two fingers, lift one finger first, and check for
-  stray marks. Try rotation lock, reset, Fit, and landscape.
-- Import a multi-megapixel photo. Record the phone model, orientation, image
-  dimensions, perceived stroke latency, and a memory reading such as
-  `adb shell dumpsys meminfo io.github.hanenashi.tracerr`.
+- Try rapid strokes, single dots, erasing, a hold-and-release preview, and
+  a second finger arriving mid-stroke. Compare the footprint to the result
+  at several zooms, angles and offset directions.
+- Pick the same source pixel with the photo dimmed, hidden, and locked.
+  Compare the loupe’s highlighted pixel and swatch to the picked colour.
+- Create, rename, reorder and lock layers. Check that Undo crosses layers
+  in edit order. Export with a locked drawing and the default photo exclusion.
+- On a large photo, try moving, scaling, rotating, cropping, undoing, and
+  drawing across the transformed layer boundary. Check viewport behaviour
+  in landscape. Record responsiveness and memory separately from emulator
+  results, for example with `adb shell dumpsys meminfo io.github.hanenashi.tracerr`.

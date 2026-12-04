@@ -87,8 +87,51 @@
   drew in portrait, rotated to landscape, used Fit and the 90° snap, and
   verified that the exported PNG kept the 3000 × 4000 oriented dimensions.
   One emulator PSS sample with the large photo was 90,484 KiB.
-- **Hardware pending**. The debug APK is
-  `app/build/outputs/apk/debug/app-debug.apk`, SHA-256
+- **M1 hardware**. The owner confirmed successful testing on the Pixel before
+  authorizing M2. The tested M1 debug APK had SHA-256
   `2e1058aa2a0104570430c49c2f382fb1d8c5faf52458e0d3a5d85b8a02f60e8a`.
-  Run the [real-device acceptance checks](README.md#real-device-acceptance)
-  for drawing feel, rotation, offset, responsiveness, and memory before M2.
+
+## 2026-12-05 — M2 prerelease
+
+- Pulled the owner’s updated brief at `9662d6b`. Implemented ordinary layers
+  and configurable import defaults first (`bf2ee54`), then staged
+  transform/crop (`31cd5f8`), offset preview (`a08beba`), and the loupe.
+  The existing Bresenham strokes, binary brush geometry and tile deltas
+  remain the drawing engine.
+- Export uses normal alpha compositing of visible layers marked **Include in
+  PNG**. The imported photo starts excluded. Locks are editing permissions
+  only. New-photo defaults are stored for future imports. Undo and redo are
+  document-wide and include layer changes, strokes, placement and bounds.
+- Layer movement, uniform scale, and free-angle rotation are stored as
+  placement metadata and previewed from source pixels. A subsequent stroke
+  on a transformed layer prepares an editable document-grid raster with
+  nearest-neighbour sampling, on the same undo step as the stroke. That
+  operation can resample the layer. Crop retains off-canvas data and can be
+  expanded through **Bounds**. Documents, retained pixels, and history are
+  in-memory and subject to allocation limits.
+- Nonzero finger offset defaults to a pre-mark preview. A quick tap places
+  a dot, a drag beyond touch slop starts at the shown footprint, and a
+  stationary hold past the Android long-press interval releases without
+  painting. The settings switch preserves M1 direct offset drawing. The
+  loupe previews one exact pixel from the photo or selected layer, or from
+  the visible composite. It confirms on release and returns to Pencil.
+- One GPT-5.6 Luna/low `tracerr_reviewer` pass checked edit history,
+  locking, crop clipping and export eligibility. It found no actionable
+  issues. The relay reported 13,076 tokens. Implementation, tests,
+  integration, packaging and release work were performed directly. Astra
+  and additional discovery or worker agents were unnecessary.
+- Physical-device questions include the tap-versus-hold timing, where the
+  loupe is easiest to see, discovery of its source menu, crop precision,
+  and transform slider ergonomics on a narrow or rotated screen. Check
+  latency and memory on large layered photos. M2 has no persisted projects
+  or autosave.
+- Validation passed at each stage on an isolated API 35 emulator (six tests
+  after layers, seven after transforms/crop, eight after brush preview, nine
+  with the loupe). The final APK passed the debug build, lint, all nine
+  instrumentation tests, and APK Signature Scheme v2 verification. An
+  emulator UI smoke test imported the PSD-derived photo, moved it, cropped
+  the canvas, traced, and produced a 500 × 614 RGBA PNG containing only the
+  opaque stroke and transparency. Physical validation of M2 is pending.
+- Prerelease APK `TRACERR-0.2.0-rc.1-debug.apk` targets API 36 and supports
+  API 28 and later. SHA-256
+  `fa9d13677a09f3766f35bdb39bf4f2a5dc895b89c3beff7bebb2f5d9fd2cea05`.

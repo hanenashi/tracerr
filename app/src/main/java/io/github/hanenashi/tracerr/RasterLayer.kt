@@ -88,6 +88,11 @@ internal class RasterLayer(val width: Int, val height: Int, initial: Bitmap? = n
 
     private fun dab(stroke: Stroke, centerX: Int, centerY: Int) {
         val brush = stroke.brush
+        val top = brush.top
+        val end = top + brush.left.size
+        if (centerX + end <= stroke.clip.left || centerX + top >= stroke.clip.right ||
+            centerY + end <= stroke.clip.top || centerY + top >= stroke.clip.bottom
+        ) return
         val bitmap = bitmap
         for (row in brush.left.indices) {
             val y = centerY + brush.top + row
