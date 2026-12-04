@@ -13,6 +13,17 @@ The intended result is deliberately human: irregular hard-edged hair strokes, fl
 
 The app is not Photoshop, a general painting app, a photo editor or a vector illustration tool. Feature restraint is a permanent product requirement.
 
+## Reference assets (provided by the owner)
+
+The repository includes an actual example of the owner's Photoshop tracing workflow in [assets/](assets/):
+
+- [4vt.psd](assets/4vt.psd) — Photoshop working document containing the base/reference image.
+- [A.png](assets/A.png) and [B.png](assets/B.png) — two supplied PNG examples of the tracing results/workflow.
+
+Before implementing M1, inspect the PSD's actual dimensions, layer structure, opacity and reference image, and inspect both PNGs for their hard-edged strokes, colours, transparency and dimensions. Record observations rather than assuming the files' internal properties. Use these as visual targets and realistic test fixtures for the pencil, eyedropper, reference visibility and PNG export. If needed, extract the reference image from the PSD with an external development tool and import it into the prototype as a normal raster image.
+
+PSD support in TRACERR itself is **not** a requirement. These are development/reference assets, not mandatory bundled app resources. Preserve the originals unchanged. The aim is to enable the same manual drawing process on Android, not to reproduce the supplied drawings automatically.
+
 ## 2. Core requirements
 
 - Native Android, touch-first, usable in portrait and landscape.
