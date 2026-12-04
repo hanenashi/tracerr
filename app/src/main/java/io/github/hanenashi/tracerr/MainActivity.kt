@@ -1,0 +1,382 @@
+package io.github.hanenashi.tracerr
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
+
+class MainActivity : Activity() {
+    private val io = Executors.newSingleThreadExecutor()
+    private lateinit var canvas: TracingView
+    private lateinit var empty: TextView
+    private lateinit var open: Button
+    private lateinit var export: Button
+    private lateinit var undo: Button
+    private lateinit var redo: Button
+    private lateinit var photo: Button
+    private lateinit var settings: Button
+    private lateinit var pencil: Button
+    private lateinit var eraser: Button
+    private lateinit var picker: Button
+    private lateinit var swatch: View
+    private lateinit var size: Button
+    private lateinit var angle: Button
+    private lateinit var fit: Button
+
+    private val swatchColor = GradientDrawable()
+    private var busy = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        canvas = TracingView(this).apply {
+            setBackgroundColor(0xff121416.toInt())
+        }
+        empty = TextView(this).apply {
+            text = "Open a photo to start tracing"
+            setTextColor(0xffe1e5e9.toInt())
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener { choosePhoto() }
+        }
+        val stage = FrameLayout(this).apply {
+            addView(canvas, FrameLayout.LayoutParams(-1, -1))
+            addView(empty, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        }
+        val top = toolbar()
+        open = top.button("Open", "Open reference photo", ::choosePhoto)
+        export = top.button("PNG", "Export transparent PNG", ::chooseExport)
+        undo = top.button("Undo", "Undo stroke", canvas::undo)
+        redo = top.button("Redo", "Redo stroke", canvas::redo)
+        photo = top.button("Photo", "Toggle reference photo") {
+            canvas.referenceVisible = !canvas.referenceVisible
+            refresh()
+        }
+        settings = top.button("Settings", "Tracing settings", ::showSettings)
+
+        val bottom = toolbar()
+        pencil = bottom.button("Pencil", "Pencil") { selectTool(TracingView.Tool.PENCIL) }
+        eraser = bottom.button("Eraser", "Eraser") { selectTool(TracingView.Tool.ERASER) }
+        picker = bottom.button("Pick", "Sample original reference colour") { selectTool(TracingView.Tool.EYEDROPPER) }
+        swatch = FrameLayout(this).apply {
+            val size = dp(22)
+            addView(View(this@MainActivity).apply { background = swatchColor },
+                FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+            bottom.addView(this, LinearLayout.LayoutParams(dp(29), dp(48)))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        size = bottom.button("1 px", "Brush diameter in document pixels") { showSize() }
+        angle = bottom.button("0°", "Reset rotation to zero") { canvas.rotateTo(0f) }
+        angle.setOnLongClickListener { showAngles(); true }
+        fit = bottom.button("Fit", "Fit canvas and reset rotation", canvas::fitAndReset)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isMotionEventSplittingEnabled = false
+            setBackgroundColor(0xff1b1e21.toInt())
+            addView(top, LinearLayout.LayoutParams(-1, dp(48)))
+            addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(bottom, LinearLayout.LayoutParams(-1, dp(48)))
+        }
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            }
+            insets
+        }
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        setContentView(root)
+        canvas.onChanged = ::refresh
+        canvas.onViewportChanged = ::refreshAngle
+        canvas.onSampled = {
+            canvas.color = it
+            selectTool(TracingView.Tool.PENCIL)
+        }
+        canvas.onEmptySample = { notify("Point at a nontransparent reference pixel to pick its colour.") }
+        refresh()
+    }
+
+    private fun choosePhoto() {
+        if (busy) return
+        if (canvas.document != null) {
+            AlertDialog.Builder(this)
+                .setMessage("Replace the current photo and drawing?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Open photo") { _, _ -> launchPhotoPicker() }
+                .show()
+        } else {
+            launchPhotoPicker()
+        }
+    }
+
+    private fun launchPhotoPicker() {
+        launchPicker(OPEN_PHOTO, Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        })
+    }
+
+    private fun chooseExport() {
+        launchPicker(EXPORT_PNG, Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/png"
+            putExtra(Intent.EXTRA_TITLE, "tracerr.png")
+        })
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchPicker(request: Int, intent: Intent) {
+        try {
+            canvas.cancelInteraction()
+            startActivityForResult(intent, request)
+        } catch (_: android.content.ActivityNotFoundException) {
+            notify("Android’s file picker is unavailable.")
+        }
+    }
+
+    @Deprecated("Result handling for the platform document picker.")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        if (result != RESULT_OK || busy) return
+        val uri = data?.data ?: return
+        when (request) {
+            OPEN_PHOTO -> openDocument(uri)
+            EXPORT_PNG -> saveDocument(uri)
+        }
+    }
+
+    private fun openDocument(uri: Uri) {
+        runFileOperation(
+            operation = { DrawingDocument.open(contentResolver, uri) },
+            onSuccess = {
+                canvas.open(it)
+                canvas.referenceVisible = true
+                selectTool(TracingView.Tool.PENCIL)
+            },
+            failure = "Could not open the image.",
+        )
+    }
+
+    private fun saveDocument(uri: Uri) {
+        val doc = canvas.document ?: return
+        runFileOperation(
+            operation = { doc.export(contentResolver, uri) },
+            onSuccess = { notify("PNG saved · ${doc.width} × ${doc.height}") },
+            failure = "Could not save the PNG.",
+        )
+    }
+
+    private fun <T> runFileOperation(operation: () -> T, onSuccess: (T) -> Unit, failure: String) {
+        busy = true
+        canvas.cancelInteraction()
+        refresh()
+        io.execute {
+            val result = try {
+                Result.success(operation())
+            } catch (error: Exception) {
+                Result.failure(error)
+            } catch (_: OutOfMemoryError) {
+                Result.failure(java.io.IOException("There isn’t enough memory for this image."))
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                busy = false
+                result.fold(onSuccess) { error ->
+                    notify((error as? java.io.IOException)?.message ?: failure)
+                }
+                refresh()
+            }
+        }
+    }
+
+    private fun showSize() {
+        val content = dialogContent()
+        content.slider("Diameter", "px", 1, 64, canvas.diameter) { value ->
+            canvas.diameter = value
+            refresh()
+        }
+        AlertDialog.Builder(this).setTitle("Brush size").setView(content)
+            .setPositiveButton("Done", null).show()
+    }
+
+    private fun showSettings() {
+        val content = dialogContent()
+        content.slider("Reference opacity", "%", 0, 100, canvas.referenceOpacity) {
+            canvas.referenceOpacity = it
+        }
+        content.slider("Finger offset", "dp", 0, 96, canvas.offset) {
+            canvas.offset = it
+        }
+        val offsetDirection = Button(this).apply {
+            isAllCaps = false
+            fun update() { text = "Offset direction · ${canvas.offsetDirection.label()}" }
+            update()
+            setOnClickListener {
+                val directions = TracingView.OffsetDirection.entries
+                AlertDialog.Builder(this@MainActivity).setTitle("Offset direction")
+                    .setSingleChoiceItems(directions.map { it.label() }.toTypedArray(), canvas.offsetDirection.ordinal) { dialog, which ->
+                        canvas.offsetDirection = directions[which]
+                        update()
+                        dialog.dismiss()
+                    }.show()
+            }
+        }
+        content.addView(offsetDirection)
+        content.addView(Switch(this).apply {
+            text = "Rotation lock"
+            isChecked = canvas.rotationLocked
+            minHeight = dp(48)
+            setOnCheckedChangeListener { _, checked ->
+                canvas.rotationLocked = checked
+                refresh()
+            }
+        })
+        val scroll = ScrollView(this).apply { addView(content) }
+        AlertDialog.Builder(this).setTitle("Tracing settings").setView(scroll)
+            .setPositiveButton("Done", null).show()
+    }
+
+    private fun showAngles() {
+        PopupMenu(this, angle).apply {
+            for (degrees in listOf(0, 90, 180, 270)) menu.add(0, degrees, degrees, "$degrees°")
+            setOnMenuItemClickListener {
+                canvas.rotateTo(it.itemId.toFloat())
+                true
+            }
+            show()
+        }
+    }
+
+    private fun selectTool(tool: TracingView.Tool) {
+        canvas.tool = tool
+        refresh()
+    }
+
+    private fun refresh() {
+        val doc = canvas.document
+        val active = doc != null && !busy
+        canvas.isEnabled = active
+        empty.isEnabled = !busy
+        empty.text = if (busy) "Opening photo…" else "Open a photo to start tracing"
+        empty.visibility = if (doc == null) View.VISIBLE else View.GONE
+        open.isEnabled = !busy
+        export.isEnabled = active
+        undo.isEnabled = active && doc?.drawing?.canUndo == true
+        redo.isEnabled = active && doc?.drawing?.canRedo == true
+        for (control in listOf(photo, settings, pencil, eraser, picker, size, angle, fit)) control.isEnabled = active
+        photo.mark(canvas.referenceVisible)
+        pencil.mark(canvas.tool == TracingView.Tool.PENCIL)
+        eraser.mark(canvas.tool == TracingView.Tool.ERASER)
+        picker.mark(canvas.tool == TracingView.Tool.EYEDROPPER)
+        refreshAngle()
+        angle.mark(canvas.rotationLocked)
+        size.setLabel("${canvas.diameter} px")
+        swatchColor.setColor(canvas.color)
+        swatchColor.setStroke(dp(1), 0xffb9bfc4.toInt())
+        swatch.contentDescription = "Selected colour #%06X".format(Locale.ROOT, canvas.color and 0xffffff)
+    }
+
+    private fun refreshAngle() {
+        val degrees = Math.floorMod(canvas.angle.roundToInt(), 360)
+        val label = "$degrees°"
+        if (angle.text == label && angle.contentDescription.startsWith("$degrees degrees")) return
+        angle.text = label
+        angle.contentDescription = "$degrees degrees. Tap to reset. Touch and hold for angle choices."
+    }
+
+    private fun toolbar() = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(2), 0, dp(2), 0)
+    }
+
+    private fun LinearLayout.button(label: String, description: String, action: () -> Unit): Button {
+        return Button(this@MainActivity, null, android.R.attr.borderlessButtonStyle).apply {
+            text = label
+            contentDescription = description
+            isAllCaps = false
+            textSize = 12f
+            maxLines = 1
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(1), 0, dp(1), 0)
+            setOnClickListener { action() }
+            addView(this, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
+    }
+
+    private fun dialogContent() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(24), dp(12), dp(24), dp(4))
+    }
+
+    private fun LinearLayout.slider(label: String, units: String, min: Int, max: Int, initial: Int, update: (Int) -> Unit) {
+        val title = TextView(this@MainActivity).apply { text = "$label · $initial $units" }
+        addView(title)
+        addView(SeekBar(this@MainActivity).apply {
+            this.max = max - min
+            progress = initial - min
+            contentDescription = label
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    val value = progress + min
+                    title.text = "$label · $value $units"
+                    update(value)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+        }, LinearLayout.LayoutParams(-1, dp(48)))
+    }
+
+    private fun Button.mark(selected: Boolean) {
+        isSelected = selected
+        if (isEnabled) setTextColor(if (selected) 0xfff3b366.toInt() else Color.WHITE)
+        else setTextColor(0xff8a9095.toInt())
+    }
+
+    private fun Button.setLabel(label: String) {
+        if (text != label) text = label
+    }
+
+    private fun TracingView.OffsetDirection.label() = name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercaseChar() }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+
+    private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    override fun onPause() {
+        canvas.cancelInteraction()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val OPEN_PHOTO = 1
+        private const val EXPORT_PNG = 2
+    }
+}

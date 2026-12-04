@@ -1,0 +1,243 @@
+package io.github.hanenashi.tracerr
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.net.Uri
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.math.abs
+
+@RunWith(AndroidJUnit4::class)
+class TracingTest {
+    @Test
+    fun binaryRasterUndoAndRedoAcrossTileBoundaries() {
+        val layer = RasterLayer(65, 65)
+        val ink = 0xff4d3822.toInt()
+        layer.begin(0, 0, 1, ink)
+        layer.move(64, 64)
+        layer.finish(commit = true)
+        val expected = IntArray(65 * 65) { if (it / 65 == it % 65) ink else 0 }
+        assertArrayEquals(expected, layer.bitmap.pixels())
+
+        layer.begin(32, 32, 1, 0)
+        layer.finish(commit = true)
+        assertEquals(0, layer.bitmap.getPixel(32, 32))
+        layer.undo()
+        assertArrayEquals(expected, layer.bitmap.pixels())
+        layer.begin(32, 32, 3, ink)
+        layer.finish(commit = false)
+        assertArrayEquals(expected, layer.bitmap.pixels())
+        assertTrue("Cancelled strokes must preserve redo", layer.canRedo)
+        layer.redo()
+        assertEquals(0, layer.bitmap.getPixel(32, 32))
+        layer.undo()
+        layer.undo()
+        assertTrue(layer.bitmap.pixels().all { it == 0 })
+        layer.undo()
+        layer.redo()
+        assertArrayEquals(expected, layer.bitmap.pixels())
+    }
+
+    @Test
+    fun viewportMapsTheSameDocumentPointDuringPanZoomAndRotation() {
+        val viewport = Viewport()
+        val mapped = FloatArray(2)
+        viewport.fit(1f, 200, 160, 80, 60)
+        viewport.toDocument(77f, 71f, mapped)
+        val original = mapped.copyOf()
+        viewport.gesture(77f, 71f, 92f, 63f, 3f, 37f, 1f)
+        viewport.toDocument(92f, 63f, mapped)
+        assertArrayEquals(original, mapped, .0001f)
+        assertEquals(37f, viewport.angle, .0001f)
+        viewport.rotateTo(90f, 92f, 63f)
+        viewport.toDocument(92f, 63f, mapped)
+        assertArrayEquals(original, mapped, .0001f)
+        assertEquals(90f, viewport.angle, .0001f)
+    }
+
+    @Test
+    fun canvasPicksOriginalColourAndExportsUnrotatedDrawing() = onUi { context ->
+        val doc = reference(context)
+        val view = TracingView(context)
+        view.layout(0, 0, 360, 360)
+        view.open(doc)
+        val samples = mutableListOf<Int>()
+        view.onSampled = { samples.add(it) }
+        view.tool = TracingView.Tool.EYEDROPPER
+        for (opacity in listOf(30, 100)) {
+            view.referenceOpacity = opacity
+            tap(view, 180f, 180f)
+        }
+        assertEquals(listOf(REFERENCE_COLOUR, REFERENCE_COLOUR), samples)
+        assertFalse(doc.drawing.canUndo)
+
+        view.tool = TracingView.Tool.PENCIL
+        view.color = REFERENCE_COLOUR
+        view.diameter = 2
+        val offsetPx = 40 * context.resources.displayMetrics.density
+        for (degrees in listOf(0f, 37f, 90f)) {
+            if (degrees == 37f) {
+                val previousScale = view.scale
+                pinchAtCenter(view)
+                assertTrue(view.scale > previousScale)
+            }
+            view.rotateTo(degrees)
+            view.offset = if (degrees == 0f) 0 else 40
+            view.offsetDirection = if (degrees == 90f) {
+                TracingView.OffsetDirection.RIGHT
+            } else {
+                TracingView.OffsetDirection.ABOVE
+            }
+            // Test a document pixel center away from floating-point boundaries.
+            val delta = view.scale * .5f
+            val radians = Math.toRadians(degrees.toDouble())
+            val x = 180f + (delta * (kotlin.math.cos(radians) - kotlin.math.sin(radians))).toFloat()
+            val y = 180f + (delta * (kotlin.math.sin(radians) + kotlin.math.cos(radians))).toFloat()
+            when (degrees) {
+                37f -> tap(view, x, y + offsetPx)
+                90f -> tap(view, x - offsetPx, y)
+                else -> tap(view, x, y)
+            }
+            val expected = IntArray(doc.width * doc.height) { index ->
+                if (index / doc.width in 20..21 && index % doc.width in 30..31) REFERENCE_COLOUR else 0
+            }
+            assertArrayEquals(expected, doc.drawing.bitmap.pixels())
+            if (degrees != 90f) view.undo()
+        }
+        val drawing = doc.drawing.bitmap.pixels()
+        pinchAtCenter(view)
+        assertArrayEquals(drawing, doc.drawing.bitmap.pixels())
+        val output = File.createTempFile("tracerr-export-", ".png", context.cacheDir)
+        try {
+            doc.export(context.contentResolver, Uri.fromFile(output))
+            val png = BitmapFactory.decodeFile(output.path)
+            assertEquals(60, png.width)
+            assertEquals(40, png.height)
+            assertArrayEquals(doc.drawing.bitmap.pixels(), png.pixels())
+            assertEquals(0, png.getPixel(0, 0))
+        } finally {
+            output.delete()
+        }
+    }
+
+    @Test
+    fun multitouchCancelsFingerStrokeAndKeepsRemainingFingerFromMarking() = onUi { context ->
+        val doc = reference(context)
+        val view = TracingView(context)
+        view.layout(0, 0, 360, 360)
+        view.open(doc)
+
+        val initialScale = view.scale
+        val first = Contact(11, 140f, 170f)
+        val second = Contact(7, 220f, 170f)
+        send(view, MotionEvent.ACTION_DOWN, first)
+        send(view, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), first, second)
+        val movedFirst = first.copy(x = 115f, y = 135f)
+        val movedSecond = second.copy(x = 236f, y = 214f)
+        send(view, MotionEvent.ACTION_MOVE, movedFirst, movedSecond)
+        send(view, MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), movedFirst, movedSecond)
+        send(view, MotionEvent.ACTION_MOVE, movedFirst.copy(x = 180f, y = 180f))
+        send(view, MotionEvent.ACTION_UP, movedFirst.copy(x = 180f, y = 180f))
+        assertTrue(view.scale > initialScale)
+        assertTrue(abs(view.angle) > 20f)
+        assertFalse(doc.drawing.canUndo)
+        assertTrue(doc.drawing.bitmap.pixels().all { it == 0 })
+
+        view.rotationLocked = true
+        val angle = view.angle
+        send(view, MotionEvent.ACTION_DOWN, first)
+        send(view, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), first, second)
+        send(view, MotionEvent.ACTION_MOVE, movedFirst, movedSecond)
+        send(view, MotionEvent.ACTION_CANCEL, movedFirst, movedSecond)
+        assertEquals(angle, view.angle, .0001f)
+        assertTrue(doc.drawing.bitmap.pixels().all { it == 0 })
+    }
+
+    private fun onUi(test: (Context) -> Unit) {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        var failure: Throwable? = null
+        instrument.runOnMainSync {
+            try {
+                test(instrument.targetContext)
+            } catch (error: Throwable) {
+                failure = error
+            }
+        }
+        failure?.let { throw it }
+    }
+
+    private fun reference(context: Context): DrawingDocument {
+        val file = File.createTempFile("tracerr-reference-", ".png", context.cacheDir)
+        try {
+            val photo = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888)
+            photo.eraseColor(Color.WHITE)
+            for (y in 19..21) for (x in 29..31) photo.setPixel(x, y, REFERENCE_COLOUR)
+            file.outputStream().use { photo.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return DrawingDocument.open(context.contentResolver, Uri.fromFile(file))
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun pinchAtCenter(view: TracingView) {
+        val first = Contact(0, 140f, 180f)
+        val second = Contact(1, 220f, 180f)
+        send(view, MotionEvent.ACTION_DOWN, first)
+        send(view, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), first, second)
+        send(view, MotionEvent.ACTION_MOVE, first.copy(x = 120f), second.copy(x = 240f))
+        send(view, MotionEvent.ACTION_CANCEL, first, second)
+    }
+
+    private fun tap(view: TracingView, x: Float, y: Float) {
+        val contact = Contact(0, x, y)
+        send(view, MotionEvent.ACTION_DOWN, contact)
+        send(view, MotionEvent.ACTION_UP, contact)
+    }
+
+    private fun send(view: TracingView, action: Int, vararg contacts: Contact) {
+        val time = SystemClock.uptimeMillis()
+        val properties = contacts.map { contact ->
+            MotionEvent.PointerProperties().apply {
+                id = contact.id
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        }.toTypedArray()
+        val coordinates = contacts.map { contact ->
+            MotionEvent.PointerCoords().apply {
+                x = contact.x
+                y = contact.y
+                pressure = 1f
+                size = 1f
+            }
+        }.toTypedArray()
+        val event = MotionEvent.obtain(time, time, action, contacts.size, properties, coordinates,
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        try {
+            assertTrue(view.onTouchEvent(event))
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private fun Bitmap.pixels() = IntArray(width * height).also {
+        getPixels(it, 0, width, 0, 0, width, height)
+    }
+
+    private data class Contact(val id: Int, val x: Float, val y: Float)
+
+    private companion object {
+        const val REFERENCE_COLOUR = 0xff4d3822.toInt()
+    }
+}
