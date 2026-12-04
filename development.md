@@ -131,7 +131,15 @@
   instrumentation tests, and APK Signature Scheme v2 verification. An
   emulator UI smoke test imported the PSD-derived photo, moved it, cropped
   the canvas, traced, and produced a 500 × 614 RGBA PNG containing only the
-  opaque stroke and transparency. Physical validation of M2 is pending.
+  opaque stroke and transparency. See Pixel feedback below for handset status.
 - Prerelease APK `TRACERR-0.2.0-rc.1-debug.apk` targets API 36 and supports
   API 28 and later. SHA-256
   `fa9d13677a09f3766f35bdb39bf4f2a5dc895b89c3beff7bebb2f5d9fd2cea05`.
+
+### Pixel feedback
+
+- The owner singled out two-finger stroke cancellation as especially useful
+  on Teneichan with `0.2.0-rc.1`. Preserve the gesture in future preview
+  refinements. A second touch while the drawing finger is still down rolls
+  back the unfinished stroke without adding an undo entry. The remaining
+  M2 handset checks are pending.

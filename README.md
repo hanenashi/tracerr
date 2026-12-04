@@ -44,8 +44,7 @@ an explicitly selected test device.
    and a nonzero finger offset, touch to see the footprint. Tap and lift
    quickly for a dot, or drag past the touch threshold to start a stroke from
    the displayed footprint. Hold still and lift to preview without marking.
-   A second finger cancels an in-progress stroke. Turn off **Preview offset
-   strokes** for immediate drawing with an offset.
+   Turn off **Preview offset strokes** for immediate drawing with an offset.
 5. Tap **Pick** and drag to inspect a magnified pixel grid and swatch. Release
    to pick the highlighted pixel and return to Pencil. Hold **Pick** to select
    the original photo, the selected layer, or the visible composite. Single
@@ -60,15 +59,22 @@ an explicitly selected test device.
    included. PNG uses the current canvas dimensions, transparent background,
    and document orientation.
 
+**Cancel a stroke:** While your drawing finger is still down, briefly touch
+the canvas with a second finger. This rolls back the entire unfinished pencil
+or eraser stroke without using an undo step. You can keep both fingers down
+to pan, zoom, or rotate. Lift both before starting the next stroke.
+
 The supplied [assets](assets/) are development fixtures. To try the original
 photo, export `Layer 1` or `Layer 1 copy` from the PSD as a PNG and open it in
 TRACERR.
 
 ## Real-device acceptance
 
-- Try rapid strokes, single dots, erasing, a hold-and-release preview, and
-  a second finger arriving mid-stroke. Compare the footprint to the result
-  at several zooms, angles and offset directions.
+- Try rapid strokes, single dots, erasing, and a hold-and-release preview.
+  Add a second finger mid-stroke and confirm that the entire unfinished
+  stroke rolls back, lifting one finger leaves no stray mark, and Undo still
+  targets the last completed edit. Compare the footprint to the result at
+  several zooms, angles and offset directions.
 - Pick the same source pixel with the photo dimmed, hidden, and locked.
   Compare the loupe’s highlighted pixel and swatch to the picked colour.
 - Create, rename, reorder and lock layers. Check that Undo crosses layers
