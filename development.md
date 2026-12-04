@@ -143,3 +143,9 @@
   refinements. A second touch while the drawing finger is still down rolls
   back the unfinished stroke without adding an undo entry. The remaining
   M2 handset checks are pending.
+
+### Launcher icon
+
+- Wired the supplied `assets/tracerr-icon.png` into both launcher icon entries
+  using density-specific PNG resources. Debug build and lint passed. APK
+  inspection confirmed all five densities and transparent corners.
