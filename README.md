@@ -3,6 +3,12 @@
 TRACERR is an offline Android prototype for manually tracing a photo on a
 single transparent raster layer.
 
+M1 passed the debug build, lint, and four instrumentation tests on the API 35
+emulator. Emulator smoke tests also covered PNG export from the supplied
+PSD reference and a 12 MP EXIF-rotated JPEG. Physical-phone validation is
+pending before M2. See the [development log](development.md) for results and
+the tested APK checksum.
+
 ## Build and install
 
 Use JDK 17 or 21, Android SDK Platform 36, SDK Build Tools 36.0.0, and
@@ -14,8 +20,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 The debug APK supports Android 9 (API 28) and newer. Copy the APK onto the phone
-to install it without ADB. With a device or emulator connected, run
-`./gradlew :app:connectedDebugAndroidTest` for the pixel and input tests.
+to install it without ADB. With a device or emulator connected, run the same
+build, lint, and instrumentation checks used for the M1 handoff.
+
+```sh
+./gradlew :app:assembleDebug :app:lintDebug :app:connectedDebugAndroidTest
+```
 
 ## Use the prototype
 

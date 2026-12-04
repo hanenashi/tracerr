@@ -47,6 +47,9 @@
 
 ## M1 — prototype and verification
 
+- The M1 implementation and test suite are in commit `78920d7`. The README
+  lists the commands for reproducing the emulator checks and the checks still
+  required on a physical phone.
 - Built a native Kotlin app with a custom Android View, one reference photo
   and one transparent drawing layer. Android's document picker handles
   import and PNG export. Import applies EXIF orientation and decodes to
