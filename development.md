@@ -202,3 +202,13 @@
   Back. The Pixel was outside this validation.
 - Signed debug APK `TRACERR-0.2.0-rc.2-debug.apk`, SHA-256
   `00c02756742b3717469e0fa84632832571a52b0ce68b898bd798ba57e253af2e`.
+
+### Teneichan deployment
+
+- Installed the published APK in place on the Pixel 10a running Android 17.
+  Wireless ADB did not connect. The existing Shizuku shell installed the APK
+  from a temporary on-device file after a streamed install failed. Both
+  temporary copies were removed.
+- Verified Android reports `versionName=0.2.0-rc.2` and `versionCode=3`.
+  The installed APK's SHA-256 matches the published prerelease. Hands-on
+  validation is still pending.

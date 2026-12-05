@@ -96,6 +96,9 @@ TRACERR.
 
 ## Real-device acceptance
 
+`v0.2.0-rc.2` is installed and checksum-verified on Teneichan (Pixel 10a,
+Android 17). The checks below are still pending on that handset.
+
 - Try tap timing, slower finger arrivals during drawing, and pinch/rotate at
   different zooms. Confirm that aborting a stroke leaves Undo aimed at the
   last completed edit.
