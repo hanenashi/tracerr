@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Point
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.MotionEvent
@@ -18,7 +20,11 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-internal class TracingView(context: Context) : View(context) {
+internal class TracingView(
+    context: Context,
+    initialPencilDiameter: Int = 1,
+    initialEraserDiameter: Int = 1,
+) : View(context) {
     enum class Tool { PENCIL, ERASER, EYEDROPPER }
     enum class OffsetDirection { ABOVE, BELOW, LEFT, RIGHT }
 
@@ -29,9 +35,13 @@ internal class TracingView(context: Context) : View(context) {
             field = value
             clearCursor()
         }
-    var diameter = 1
+    private var pencilDiameter = initialPencilDiameter.coerceIn(1, 64)
+    private var eraserDiameter = initialEraserDiameter.coerceIn(1, 64)
+    var diameter: Int
+        get() = if (tool == Tool.ERASER) eraserDiameter else pencilDiameter
         set(value) {
-            field = value
+            val pixels = value.coerceIn(1, 64)
+            if (tool == Tool.ERASER) eraserDiameter = pixels else pencilDiameter = pixels
             clearCursor()
         }
     var color = Color.BLACK
@@ -78,6 +88,11 @@ internal class TracingView(context: Context) : View(context) {
     private val cropOutline = Paint().apply { color = 0xfff3b366.toInt(); style = Paint.Style.STROKE }
 
     private val viewport = Viewport()
+    private val fitMargins = Rect()
+
+    fun setFitMargins(left: Int, top: Int, right: Int, bottom: Int) {
+        fitMargins.set(left, top, right, bottom)
+    }
     val angle get() = viewport.angle
     val scale get() = viewport.scale
 
@@ -89,6 +104,21 @@ internal class TracingView(context: Context) : View(context) {
     private val cursorOnScreen = FloatArray(2)
     private val bitmapPaint = Paint().apply { isFilterBitmap = false }
     private val checkerPaint = Paint().apply { shader = checkerShader() }
+    private val brushPreviewPaint = Paint().apply {
+        isAntiAlias = false
+        isFilterBitmap = false
+    }
+    private val previewPixels = IntArray(64 * 64)
+    private val previewBitmap = Bitmap.createBitmap(66, 66, Bitmap.Config.ARGB_8888).apply {
+        density = Bitmap.DENSITY_NONE
+    }
+    private var previewDiameter = 0
+    private var previewColour = 0
+    private val lastBrushPoint = Point()
+    private var hasLastBrushPoint = false
+    private var brushPreview: Point? = null
+    private var cachedBrush = BrushFootprint(1)
+    private var cachedDiameter = 1
     private val cursorPaint = Paint().apply { style = Paint.Style.STROKE }
     private val canvasBounds = RectF()
     private val clip = Path()
@@ -121,9 +151,29 @@ internal class TracingView(context: Context) : View(context) {
 
     internal fun documentToScreen(point: FloatArray) = viewport.matrix.mapPoints(point)
 
+    fun beginSizePreview() {
+        val doc = document ?: return
+        cancelInteraction()
+        brushPreview = if (hasLastBrushPoint && doc.bounds.contains(lastBrushPoint.x, lastBrushPoint.y)) {
+            Point(lastBrushPoint)
+        } else {
+            viewport.toDocument(width / 2f, height / 2f, documentPoint)
+            Point(floor(documentPoint[0]).toInt().coerceIn(doc.bounds.left, doc.bounds.right - 1),
+                floor(documentPoint[1]).toInt().coerceIn(doc.bounds.top, doc.bounds.bottom - 1))
+        }
+        invalidate()
+    }
+
+    fun endSizePreview() {
+        brushPreview = null
+        invalidate()
+    }
+
     fun open(doc: DrawingDocument) {
         cancelInteraction()
         document = doc
+        hasLastBrushPoint = false
+        brushPreview = null
         edit = null
         canvasBounds.set(doc.bounds)
         fitAndReset()
@@ -132,7 +182,9 @@ internal class TracingView(context: Context) : View(context) {
     fun fitAndReset() {
         val doc = document ?: return
         if (width == 0 || height == 0) return
-        viewport.fit(fitScale(doc), width, height, doc.width, doc.height, doc.bounds.left, doc.bounds.top)
+        viewport.fit(fitScale(doc), width - fitMargins.left - fitMargins.right,
+            height - fitMargins.top - fitMargins.bottom, doc.width, doc.height, doc.bounds.left, doc.bounds.top)
+        viewport.pan(fitMargins.left.toFloat(), fitMargins.top.toFloat())
         onViewportChanged()
         clearCursor()
     }
@@ -251,6 +303,7 @@ internal class TracingView(context: Context) : View(context) {
             canvas.restoreToCount(shade)
         }
         if (cursorVisible) drawCursor(canvas)
+        brushPreview?.let { drawSizePreview(canvas, it) }
         canvas.restoreToCount(saved)
         if (crop != null) {
             val border = canvas.save()
@@ -284,6 +337,7 @@ internal class TracingView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val doc = document ?: return false
         if (!isEnabled) return false
+        if (brushPreview != null) return true
         if (event.actionMasked != MotionEvent.ACTION_DOWN) shortcut.observe(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -487,6 +541,10 @@ internal class TracingView(context: Context) : View(context) {
         cursorX = floor(documentPoint[0]).toInt().coerceIn(doc.bounds.left - diameter, doc.bounds.right - 1 + diameter)
         cursorY = floor(documentPoint[1]).toInt().coerceIn(doc.bounds.top - diameter, doc.bounds.bottom - 1 + diameter)
         cursorVisible = true
+        if (doc.bounds.contains(cursorX, cursorY)) {
+            lastBrushPoint.set(cursorX, cursorY)
+            hasLastBrushPoint = true
+        }
         if (tool == Tool.EYEDROPPER) loupe.update(doc, pickerSource, cursorX, cursorY)
     }
 
@@ -547,8 +605,8 @@ internal class TracingView(context: Context) : View(context) {
     private fun fitScale(doc: DrawingDocument): Float {
         val inset = 20f * densityScale
         return min(
-            (width - inset).coerceAtLeast(1f) / doc.width,
-            (height - inset).coerceAtLeast(1f) / doc.height,
+            (width - fitMargins.left - fitMargins.right - inset).coerceAtLeast(1f) / doc.width,
+            (height - fitMargins.top - fitMargins.bottom - inset).coerceAtLeast(1f) / doc.height,
         )
     }
 
@@ -583,10 +641,38 @@ internal class TracingView(context: Context) : View(context) {
         canvas.restoreToCount(save)
     }
 
+    private fun brushGeometry(size: Int): BrushFootprint {
+        if (cachedDiameter != size) {
+            cachedBrush = BrushFootprint(size)
+            cachedDiameter = size
+        }
+        return cachedBrush
+    }
+
+    private fun drawSizePreview(canvas: Canvas, point: Point) {
+        val size = diameter
+        val brush = brushGeometry(size)
+        val ink = if (tool == Tool.ERASER) 0xff42dce8.toInt() else color
+        if (previewDiameter != size || previewColour != ink) {
+            previewDiameter = size
+            previewColour = ink
+            previewPixels.fill(Color.TRANSPARENT, 0, size * size)
+            for (row in brush.left.indices) {
+                previewPixels.fill(ink, row * size + brush.left[row] - brush.top,
+                    row * size + brush.right[row] - brush.top)
+            }
+            // One transparent pixel around the stamp gives the same sampling at its edge as a layer.
+            previewBitmap.eraseColor(Color.TRANSPARENT)
+            previewBitmap.setPixels(previewPixels, 0, size, 1, 1, size, size)
+        }
+        canvas.drawBitmap(previewBitmap, (point.x + brush.top - 1).toFloat(),
+            (point.y + brush.top - 1).toFloat(), brushPreviewPaint)
+    }
+
     private fun updateFootprint(size: Int) {
         footprintDiameter = size
         footprint.rewind()
-        val brush = BrushFootprint(size)
+        val brush = brushGeometry(size)
         val start = brush.top
         val left = brush.left
         val right = brush.right

@@ -581,6 +581,7 @@ class TracingTest {
                     it.isShown && (it.contentDescription == description || (it as? android.widget.Button)?.text == description)
                 }
                 assertTrue(target.isEnabled)
+                assertTrue("Visible control: $description", target.getGlobalVisibleRect(Rect()))
                 assertTrue(target.performClick())
             }
             scenario.onActivity { activity ->
@@ -617,6 +618,56 @@ class TracingTest {
         yield(this@descendants)
         if (this@descendants is ViewGroup) {
             for (index in 0 until childCount) yieldAll(getChildAt(index).descendants())
+        }
+    }
+
+    @Test
+    fun liveSizePreviewUsesTheSamePixelsAsPencilAndEraser() = onUi { context ->
+        val ink = 0xfff741ce.toInt()
+        for ((diameter, angle) in listOf(1 to 0f, 5 to 37f, 8 to 90f)) {
+            val doc = reference(context)
+            doc.setVisible(checkNotNull(doc.importedPhoto), false)
+            val layer = checkNotNull(doc.selected)
+            val view = TracingView(context).apply { layout(0, 0, 480, 480); open(doc) }
+            if (angle != 0f) pinchAtCenter(view)
+            view.rotateTo(angle)
+            val target = floatArrayOf(30.5f, 20.5f).also(view::documentToScreen)
+            view.tool = TracingView.Tool.EYEDROPPER
+            tap(view, target[0], target[1])
+            view.tool = TracingView.Tool.PENCIL
+            view.diameter = diameter
+            view.color = ink
+            fun render(): IntArray {
+                val frame = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(frame))
+                return frame.pixels().also { frame.recycle() }
+            }
+            view.beginSizePreview()
+            val preview = render()
+            assertTrue(preview.any { it == ink })
+            assertEquals(null, layer.raster.content)
+            tap(view, target[0], target[1])
+            assertEquals(null, layer.raster.content)
+            view.endSizePreview()
+            tap(view, target[0], target[1])
+            assertArrayEquals("Diameter $diameter at $angle degrees", preview, render())
+
+            view.tool = TracingView.Tool.ERASER
+            assertEquals(1, view.diameter)
+            view.diameter = diameter
+            view.beginSizePreview()
+            val erasePreview = render()
+            view.endSizePreview()
+            tap(view, target[0], target[1])
+            val erased = render()
+            assertTrue(layer.raster.bitmap.pixels().all { it == 0 })
+            for (index in erased.indices) {
+                assertEquals(preview[index] != erased[index], erasePreview[index] == 0xff42dce8.toInt())
+            }
+            view.undo()
+            assertArrayEquals("Diameter $diameter at $angle degrees", preview, render())
+            view.tool = TracingView.Tool.PENCIL
+            assertEquals(diameter, view.diameter)
         }
     }
 

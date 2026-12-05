@@ -14,6 +14,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.WindowManager
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -61,7 +64,6 @@ class MainActivity : Activity() {
     private lateinit var restoreButton: Button
     private lateinit var panelHost: FrameLayout
     private var panel: LinearLayout? = null
-    private var panelOnClose: (() -> Unit)? = null
     private val chromeInsets = Rect()
     private var immersive = false
     private lateinit var editBar: LinearLayout
@@ -74,7 +76,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        canvas = TracingView(this).apply {
+        canvas = TracingView(
+            this, preferences.getInt("pencilDiameter", 1), preferences.getInt("eraserDiameter", 1),
+        ).apply {
             setBackgroundColor(0xff121416.toInt())
             previewOffset = preferences.getBoolean("previewOffset", true)
             historyTaps = preferences.getBoolean("historyTaps", true)
@@ -119,7 +123,8 @@ class MainActivity : Activity() {
             bottom.addView(this, LinearLayout.LayoutParams(dp(29), dp(48)))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
-        size = bottom.button("1 px", "Brush diameter in document pixels") { showSize() }
+        size = bottom.button("1 px", "Brush diameter in document pixels", ::showSize)
+        enableSizeDrag()
         sampleSource = bottom.button("Photo", "Eyedropper source", ::showPickerSource)
         angle = bottom.button("0°", "Reset rotation to zero") { canvas.rotateTo(0f) }
         angle.setOnLongClickListener { showAngles(); true }
@@ -208,10 +213,23 @@ class MainActivity : Activity() {
                 maxOf(insets.stableInsetBottom, cutout?.safeInsetBottom ?: 0),
             )
         }
+        canvas.setFitMargins(chromeInsets.left, chromeInsets.top + dp(48),
+            chromeInsets.right, chromeInsets.bottom + dp(48))
         positionChrome()
     }
 
     private fun positionChrome() {
+        val topAvailable = root.width - chromeInsets.left - chromeInsets.right - topBar.paddingLeft - topBar.paddingRight
+        val buttonWidth = maxOf(dp(48), topAvailable / topBar.childCount)
+        for (index in 0 until topBar.childCount) {
+            val button = topBar.getChildAt(index)
+            val params = button.layoutParams as LinearLayout.LayoutParams
+            if (params.width != buttonWidth || params.weight != 0f) {
+                params.width = buttonWidth
+                params.weight = 0f
+                button.layoutParams = params
+            }
+        }
         for (view in listOf(topScroll, toolBar, editBar, restoreButton)) {
             val params = view.layoutParams as FrameLayout.LayoutParams
             params.setMargins(chromeInsets.left, chromeInsets.top, chromeInsets.right, chromeInsets.bottom)
@@ -254,10 +272,9 @@ class MainActivity : Activity() {
         restoreButton.visibility = if (immersive) View.VISIBLE else View.GONE
     }
 
-    private fun showPanel(title: String, content: View, onClose: (() -> Unit)? = null) {
+    private fun showPanel(title: String, content: View) {
         closePanel()
         canvas.cancelInteraction()
-        panelOnClose = onClose
         val scrim = View(this).apply {
             setBackgroundColor(0x38000000)
             contentDescription = "Dismiss $title"
@@ -293,8 +310,6 @@ class MainActivity : Activity() {
         panel = null
         panelHost.removeAllViews()
         panelHost.visibility = View.GONE
-        panelOnClose?.invoke()
-        panelOnClose = null
     }
 
     private fun choosePhoto() {
@@ -395,14 +410,102 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showSize() {
-        val content = dialogContent()
-        content.slider("Diameter", "px", 1, 64, canvas.diameter) { value ->
-            canvas.diameter = value
+    @SuppressLint("ClickableViewAccessibility") // A tap routes through performClick to the accessible exact entry.
+    private fun enableSizeDrag() {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var origin = 0f
+        var originalDiameter = 1
+        var dragging = false
+        var cancelled = false
+        fun finish(cancel: Boolean) {
+            if (cancel) canvas.diameter = originalDiameter
+            canvas.endSizePreview()
+            size.isPressed = false
             refresh()
         }
-        AlertDialog.Builder(this).setTitle("Brush size").setView(content)
-            .setPositiveButton("Done", null).show()
+        size.setOnTouchListener { view, event ->
+            if (!view.isEnabled) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    origin = event.rawX
+                    originalDiameter = canvas.diameter
+                    dragging = false
+                    cancelled = false
+                    size.isPressed = true
+                    canvas.beginSizePreview()
+                }
+                MotionEvent.ACTION_MOVE -> if (!cancelled) {
+                    val dx = event.rawX - origin
+                    dragging = dragging || kotlin.math.abs(dx) >= slop
+                    if (dragging) {
+                        canvas.diameter = originalDiameter + (dx / dp(5)).roundToInt()
+                        refresh()
+                    }
+                }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                    cancelled = true
+                    finish(cancel = true)
+                }
+                MotionEvent.ACTION_UP -> if (!cancelled) {
+                    finish(cancel = false)
+                    if (dragging) rememberDiameter() else size.performClick()
+                }
+            }
+            true
+        }
+    }
+
+    private fun showSize() {
+        val original = canvas.diameter
+        canvas.beginSizePreview()
+        val content = dialogContent()
+        val entry = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            contentDescription = "Brush diameter in pixels"
+            setSingleLine()
+            setText(original.toString())
+            selectAll()
+        }
+        content.addView(entry)
+        val dialog = AlertDialog.Builder(this).setTitle("Diameter · px").setView(content)
+            .setNegativeButton("Cancel", null).setPositiveButton("Apply", null).create()
+        var applied = false
+        dialog.setOnDismissListener {
+            if (!applied) canvas.diameter = original
+            canvas.endSizePreview()
+            refresh()
+        }
+        dialog.show()
+        dialog.window?.apply {
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setLayout(dp(278).coerceAtMost(root.width - chromeInsets.left - chromeInsets.right), -2)
+            setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            attributes = attributes.apply { y = chromeInsets.top + dp(8) }
+        }
+        entry.requestFocus()
+        val accept = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        entry.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun afterTextChanged(text: Editable?) = Unit
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
+                val value = text?.toString()?.toIntOrNull()
+                accept.isEnabled = value != null && value in 1..64
+                if (accept.isEnabled && value != null) {
+                    canvas.diameter = value
+                    refresh()
+                }
+            }
+        })
+        accept.setOnClickListener {
+            applied = true
+            rememberDiameter()
+            dialog.dismiss()
+        }
+    }
+
+    private fun rememberDiameter() {
+        val key = if (canvas.tool == TracingView.Tool.ERASER) "eraserDiameter" else "pencilDiameter"
+        preferences.edit().putInt(key, canvas.diameter).apply()
     }
 
     private fun showPickerSource() {
@@ -832,6 +935,7 @@ class MainActivity : Activity() {
         refreshAngle()
         angle.mark(canvas.rotationLocked)
         size.setLabel("${canvas.diameter} px")
+        size.contentDescription = "Brush diameter ${canvas.diameter} pixels. Tap for exact size or drag horizontally."
         swatchColor.setColor(canvas.color)
         swatchColor.setStroke(dp(1), 0xffb9bfc4.toInt())
         swatch.contentDescription = "Selected colour #%06X".format(Locale.ROOT, canvas.color and 0xffffff)

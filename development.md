@@ -149,3 +149,56 @@
 - Wired the supplied `assets/tracerr-icon.png` into both launcher icon entries
   using density-specific PNG resources. Debug build and lint passed. APK
   inspection confirmed all five densities and transparent corners.
+
+## 2026-12-05 — M2 refinement B22–B31
+
+- Pulled the updated brief at `4ff90a6`. Kept the existing agent configuration
+  and the owner’s launcher art from `assets/tracerr-icon.png`.
+- Crop handles are hit-tested in screen space and dragged in document space.
+  Inside drags move the rectangle, outside drags pan, and numeric Bounds
+  still recovers clipped pixels. Live dimensions are integers. Cropping and
+  undo leave the viewport at its current anchor. Image Resize is a separate
+  operation with Free, width-driven, and height-driven modes. The cropped
+  dimensions supply the ratio and the current top-left is the scaling anchor.
+  Resize validates output and retained extents against a memory budget before
+  committing all layer pixels and bounds as one edit. Nearest-neighbour
+  resampling can discard source detail, especially on downsampling. Undo
+  retains the previous source pixels and placement.
+- Normal Merge Down bakes both opacities and transforms into a 100%-opacity
+  layer at the lower layer’s stack position, retaining the union of raster
+  extents where allocation permits. Locked, hidden, and incompatible export
+  pairs are blocked. A merge involving the original photo carries its photo
+  shortcut to the result. Undo restores both original layers and settings.
+- Finger chords wait for final release, require arrivals within 130 ms and
+  release within 300 ms, and use Android touch slop plus relative pointer
+  movement to separate taps from navigation. Once a stroke starts, a second
+  finger cancels it and suppresses shortcuts for that sequence. Direct finger
+  mode reserves the potential tap before starting the first stroke, while
+  stylus and direct mode with both shortcut switches off keep touch-down
+  behaviour.
+- Toolbars, layer/settings panels, and immersive restore are overlays on a
+  fixed full-window canvas. Explicit Fit reserves stable space for controls
+  and insets. Back dismisses the overlay or edit preview, restores immersive
+  controls, or warns before leaving an edited document. The user can adjust
+  brush sizes with a horizontal drag or exact input. Independent pencil and
+  eraser sizes are stored as preferences. The live preview uses the same
+  binary mask as the raster writer, with nearest-neighbour rendering.
+- Delegated only the icon glyph implementation to the configured Luna/low
+  worker. The first invocation could not select the local role and produced
+  no changes. The V1 retry succeeded (relay reported 13,545 tokens).
+  Compilation caught drawable type and alpha errors, which were corrected
+  during integration. Geometry, raster edits, gesture arbitration, UI
+  integration, tests and publishing were direct. Astra was unnecessary.
+- B32 and M3 remain deferred. Phone checks are pending for tap timing,
+  hit targets at far zoom, landscape overlays and system bars, brush drag
+  comfort, and memory pressure during resize and merge of large documents.
+- The isolated API 35 emulator passed 11 tests after crop/resize, 12 after
+  Merge Down, 13 after shortcut arbitration, 14 after overlays, and 15 after
+  the brush preview. The final build and lint passed. The brush test compares
+  both the pencil preview and eraser mask against actual rendered pixels at
+  1, 5, and 8 px, including 37° and 90° view rotation. A UI smoke check also
+  imported the PSD-derived photo, dragged diameter from 1 to 11 px, restored
+  immersive controls in both orientations, and closed Layers with Android
+  Back. The Pixel was outside this validation.
+- Signed debug APK `TRACERR-0.2.0-rc.2-debug.apk`, SHA-256
+  `00c02756742b3717469e0fa84632832571a52b0ce68b898bd798ba57e253af2e`.
