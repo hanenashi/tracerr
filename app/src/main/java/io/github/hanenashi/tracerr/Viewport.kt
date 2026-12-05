@@ -28,6 +28,12 @@ internal class Viewport {
         update()
     }
 
+    fun pan(dx: Float, dy: Float) {
+        x += dx
+        y += dy
+        update()
+    }
+
     fun resize(previousWidth: Int, previousHeight: Int, width: Int, height: Int) {
         x += (width - previousWidth) / 2f
         y += (height - previousHeight) / 2f

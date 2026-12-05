@@ -7,6 +7,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
 import android.text.InputType
+import android.text.TextWatcher
+import android.text.Editable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -50,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var fit: Button
     private lateinit var toolBar: LinearLayout
     private lateinit var editBar: LinearLayout
+    private var editReadout: TextView? = null
 
     private val swatchColor = GradientDrawable()
     private var busy = false
@@ -128,6 +131,7 @@ class MainActivity : Activity() {
         canvas.onChanged = ::refresh
         canvas.onViewportChanged = ::refreshAngle
         canvas.onEditChanged = ::refreshEditBar
+        canvas.onEditPreviewChanged = ::refreshEditReadout
         canvas.onSampled = {
             canvas.color = it
             selectTool(TracingView.Tool.PENCIL)
@@ -413,6 +417,13 @@ class MainActivity : Activity() {
                 canvas.beginCrop()
             }
             content.addView(actions)
+            content.addView(Button(this).apply {
+                text = "Resize image"
+                setOnClickListener {
+                    dialog.dismiss()
+                    showImageResize(doc)
+                }
+            })
         }
         rebuild()
         dialog = AlertDialog.Builder(this).setTitle("Layers").setView(scroll)
@@ -440,6 +451,16 @@ class MainActivity : Activity() {
             unregisterEditBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
         }
         editBar.removeAllViews()
+        editReadout = null
+        if (edit != null) {
+            editReadout = TextView(this).apply {
+                gravity = Gravity.CENTER
+                textSize = 11f
+                maxLines = 2
+                editBar.addView(this, LinearLayout.LayoutParams(0, dp(48), 1.45f))
+            }
+            refreshEditReadout()
+        }
         toolBar.visibility = if (edit == null) View.VISIBLE else View.GONE
         editBar.visibility = if (edit == null) View.GONE else View.VISIBLE
         when (edit) {
@@ -458,6 +479,85 @@ class MainActivity : Activity() {
             editBar.button("Cancel", "Discard canvas edit", canvas::discardEdit)
         }
         refresh()
+    }
+
+    private fun refreshEditReadout() {
+        editReadout?.text = when (val edit = canvas.edit) {
+            is CanvasEdit.Crop -> "${edit.bounds.width()} × ${edit.bounds.height()} px"
+            is CanvasEdit.Transform -> "X ${edit.placement.x.roundToInt()}  Y ${edit.placement.y.roundToInt()}"
+            null -> ""
+        }
+    }
+
+    private fun showImageResize(doc: DrawingDocument) {
+        val content = dialogContent()
+        val labels = arrayOf("Free", "Width drives height", "Height drives width")
+        var mode = ResizeMode.FREE
+        var updatingFields = false
+        val modeButton = Button(this).apply { text = labels.first() }
+        content.addView(modeButton)
+        fun field(label: String, size: Int) = EditText(this).apply {
+            contentDescription = label
+            hint = label
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(size.toString())
+            content.addView(TextView(this@MainActivity).apply { text = label })
+            content.addView(this)
+        }
+        val width = field("Width (px)", doc.width)
+        val height = field("Height (px)", doc.height)
+        val readout = TextView(this)
+        content.addView(readout)
+        content.addView(TextView(this).apply {
+            text = "Resamples every layer, including locked layers, using nearest-neighbour pixels."
+            setPadding(0, dp(8), 0, 0)
+        })
+        val dialog = AlertDialog.Builder(this).setTitle("Resize image")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setNegativeButton("Cancel", null).setPositiveButton("Resize", null).show()
+        val accept = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        fun dimensions() = ResizeDimensions.fromInputs(
+            doc.width, doc.height, mode, width.text.toString().toIntOrNull(), height.text.toString().toIntOrNull(),
+        )
+        fun update() {
+            if (updatingFields) return
+            updatingFields = true
+            val next = dimensions()
+            if (mode == ResizeMode.WIDTH) height.setText(next?.height?.toString().orEmpty())
+            if (mode == ResizeMode.HEIGHT) width.setText(next?.width?.toString().orEmpty())
+            val problem = if (next != null) doc.resizeProblem(next) else "Enter positive pixel dimensions."
+            readout.text = if (problem != null) problem else "${next?.width} × ${next?.height} px"
+            accept.isEnabled = problem == null
+            updatingFields = false
+        }
+        val listener = object : TextWatcher {
+            override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = update()
+            override fun afterTextChanged(text: Editable?) = Unit
+        }
+        width.addTextChangedListener(listener)
+        height.addTextChangedListener(listener)
+        modeButton.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Resize proportions")
+                .setSingleChoiceItems(labels, mode.ordinal) { chooser, index ->
+                    mode = ResizeMode.entries[index]
+                    modeButton.text = labels[index]
+                    width.isEnabled = mode != ResizeMode.HEIGHT
+                    height.isEnabled = mode != ResizeMode.WIDTH
+                    chooser.dismiss()
+                    update()
+                }.show()
+        }
+        accept.setOnClickListener {
+            val next = dimensions() ?: return@setOnClickListener
+            if (doc.resize(next)) {
+                canvas.syncBounds()
+                updateDocument()
+                dialog.dismiss()
+            } else notify(doc.resizeProblem(next) ?: "There isn’t enough memory to resize this image.")
+        }
+        update()
     }
 
     private fun transformSlider(edit: CanvasEdit.Transform, scale: Boolean) {
@@ -514,7 +614,12 @@ class MainActivity : Activity() {
             ) {
                 notify("Enter a valid position and dimensions from 1 to 8192 px.")
             } else {
+                if (x + w > 32768 || y + h > 32768) {
+                    notify("The bounds extend beyond the supported document coordinates.")
+                    return@setOnClickListener
+                }
                 edit.bounds = Rect(x, y, x + w, y + h)
+                refreshEditReadout()
                 canvas.invalidate()
                 dialog.dismiss()
             }

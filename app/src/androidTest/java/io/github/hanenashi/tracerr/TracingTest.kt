@@ -381,6 +381,91 @@ class TracingTest {
         assertTrue(photo.visible)
     }
 
+    @Test
+    fun cropHandlesFollowDocumentAxesAtArbitraryRotation() = onUi { context ->
+        val doc = reference(context)
+        val view = TracingView(context).apply { layout(0, 0, 640, 640); open(doc) }
+        pinchAtCenter(view)
+        view.rotateTo(37f)
+        val initial = Rect(12, 8, 48, 32)
+        for (handle in CanvasEdit.Crop.Handle.entries) {
+            view.beginCrop()
+            val crop = view.edit as CanvasEdit.Crop
+            crop.bounds = Rect(initial)
+            val start = floatArrayOf(handle.x(initial), handle.y(initial)).also(view::documentToScreen)
+            val finish = floatArrayOf(handle.x(initial) + 2, handle.y(initial) + 3).also(view::documentToScreen)
+            val id = Contact(0, start[0], start[1])
+            send(view, MotionEvent.ACTION_DOWN, id)
+            send(view, MotionEvent.ACTION_MOVE, id.copy(x = finish[0], y = finish[1]))
+            send(view, MotionEvent.ACTION_UP, id.copy(x = finish[0], y = finish[1]))
+            val expected = Rect(initial)
+            if (handle == CanvasEdit.Crop.Handle.MOVE) expected.offset(2, 3)
+            else {
+                if (handle.horizontal < 0) expected.left += 2
+                if (handle.horizontal > 0) expected.right += 2
+                if (handle.vertical < 0) expected.top += 3
+                if (handle.vertical > 0) expected.bottom += 3
+            }
+            assertEquals(handle.name, expected, crop.bounds)
+            view.discardEdit()
+            assertEquals(Rect(0, 0, 60, 40), doc.bounds)
+        }
+        view.beginCrop()
+        val crop = view.edit as CanvasEdit.Crop
+        crop.bounds = Rect(initial)
+        val outside = Contact(0, 10f, 10f)
+        val before = floatArrayOf(30f, 20f).also(view::documentToScreen)
+        send(view, MotionEvent.ACTION_DOWN, outside)
+        send(view, MotionEvent.ACTION_MOVE, outside.copy(x = 53f, y = 45f))
+        send(view, MotionEvent.ACTION_UP, outside.copy(x = 53f, y = 45f))
+        assertEquals(initial, crop.bounds)
+        val after = floatArrayOf(30f, 20f).also(view::documentToScreen)
+        assertEquals(before[0] + 43f, after[0], .005f)
+        assertEquals(before[1] + 35f, after[1], .005f)
+        assertTrue(view.applyEdit())
+        assertArrayEquals(after, floatArrayOf(30f, 20f).also(view::documentToScreen), .005f)
+        view.undo()
+        assertEquals(Rect(0, 0, 60, 40), doc.bounds)
+    }
+
+    @Test
+    fun resizeUsesCroppedRatioAndKeepsLockedAndRetainedLayersAligned() = onUi { context ->
+        val doc = reference(context)
+        val photo = checkNotNull(doc.importedPhoto)
+        val layer = checkNotNull(doc.selected)
+        assertTrue(doc.beginStroke(30, 20, 1, Color.RED))
+        doc.finishStroke(true)
+        assertTrue(doc.beginStroke(4, 4, 1, Color.GREEN))
+        doc.finishStroke(true)
+        assertTrue(doc.crop(Rect(10, 8, 50, 32)))
+        assertEquals(ResizeDimensions(27, 16), ResizeDimensions.fromInputs(40, 24, ResizeMode.WIDTH, 27, 24))
+        assertEquals(ResizeDimensions(52, 31), ResizeDimensions.fromInputs(40, 24, ResizeMode.HEIGHT, 40, 31))
+        assertEquals(ResizeDimensions(3, 2), ResizeDimensions.fromInputs(40, 24, ResizeMode.FREE, 3, 2))
+        assertFalse(doc.resize(ResizeDimensions(8192, 8192)))
+        assertFalse(doc.resize(ResizeDimensions(0, 5)))
+        assertTrue(doc.resize(ResizeDimensions(80, 48)))
+        assertTrue(photo.locked)
+        assertEquals(REFERENCE_COLOUR, photo.pixel(50, 32))
+        assertEquals(Color.RED, layer.pixel(50, 32))
+        assertEquals(Color.GREEN, layer.pixel(-2, 0))
+        val file = File.createTempFile("tracerr-resize-", ".png", context.cacheDir)
+        try {
+            doc.export(context.contentResolver, Uri.fromFile(file))
+            val png = BitmapFactory.decodeFile(file.path)
+            assertEquals(80, png.width)
+            assertEquals(48, png.height)
+            assertEquals(Color.RED, png.getPixel(40, 24))
+            assertEquals(0, png.getPixel(0, 0))
+        } finally {
+            file.delete()
+        }
+        doc.undo()
+        assertEquals(Rect(10, 8, 50, 32), doc.bounds)
+        assertEquals(Color.GREEN, layer.pixel(4, 4))
+        doc.redo()
+        assertEquals(Rect(10, 8, 90, 56), doc.bounds)
+    }
+
     private fun onUi(test: (Context) -> Unit) {
         val instrument = InstrumentationRegistry.getInstrumentation()
         var failure: Throwable? = null

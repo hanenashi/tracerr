@@ -59,6 +59,13 @@ internal class TracingView(context: Context) : View(context) {
     var onEmptySample: () -> Unit = {}
     var onCannotDraw: () -> Unit = {}
     var onEditChanged: () -> Unit = {}
+    var onEditPreviewChanged: () -> Unit = {}
+    private var cropPanning = false
+    private var lastPanX = 0f
+    private var lastPanY = 0f
+    private val handlePoint = FloatArray(2)
+    private val handlePaint = Paint().apply { color = 0xfff3b366.toInt() }
+    private val cropHandles = CanvasEdit.Crop.Handle.entries.filter { it != CanvasEdit.Crop.Handle.MOVE }
     var edit: CanvasEdit? = null
         private set
     private var editDragging = false
@@ -106,6 +113,8 @@ internal class TracingView(context: Context) : View(context) {
         contentDescription = "Tracing canvas"
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
+
+    internal fun documentToScreen(point: FloatArray) = viewport.matrix.mapPoints(point)
 
     fun open(doc: DrawingDocument) {
         cancelInteraction()
@@ -167,13 +176,13 @@ internal class TracingView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun syncBounds() {
+    fun syncBounds() {
         val doc = document ?: return
         if (canvasBounds.left != doc.bounds.left.toFloat() || canvasBounds.top != doc.bounds.top.toFloat() ||
             canvasBounds.width() != doc.width.toFloat() || canvasBounds.height() != doc.height.toFloat()
         ) {
             canvasBounds.set(doc.bounds)
-            fitAndReset()
+            invalidate()
         }
     }
 
@@ -184,8 +193,12 @@ internal class TracingView(context: Context) : View(context) {
     }
 
     private fun cancelEditDrag() {
-        if (editDragging) edit?.restoreDrag()
+        if (editDragging) {
+            edit?.restoreDrag()
+            onEditPreviewChanged()
+        }
         editDragging = false
+        cropPanning = false
     }
 
     fun undo() {
@@ -240,6 +253,10 @@ internal class TracingView(context: Context) : View(context) {
             cropOutline.strokeWidth = 2f * densityScale / scale
             canvas.drawRect(crop.bounds, cropOutline)
             canvas.restoreToCount(border)
+            for (handle in cropHandles) {
+                mapHandle(crop, handle)
+                canvas.drawCircle(handlePoint[0], handlePoint[1], 5f * densityScale, handlePaint)
+            }
         }
         if (transform != null) {
             val border = canvas.save()
@@ -271,8 +288,20 @@ internal class TracingView(context: Context) : View(context) {
                     viewport.toDocument(event.x, event.y, documentPoint)
                     editStartX = documentPoint[0]
                     editStartY = documentPoint[1]
-                    draft.beginDrag(editStartX, editStartY)
-                    editDragging = true
+                    if (draft is CanvasEdit.Crop) {
+                        val handle = cropHandleAt(draft, event.x, event.y)
+                        if (handle == null) {
+                            cropPanning = true
+                            lastPanX = event.x
+                            lastPanY = event.y
+                        } else {
+                            draft.handle = handle
+                        }
+                    }
+                    if (!cropPanning) {
+                        draft.beginDrag(editStartX, editStartY)
+                        editDragging = true
+                    }
                 } else {
                     updateCursor(event.x, event.y, event.getToolType(0))
                 }
@@ -310,6 +339,7 @@ internal class TracingView(context: Context) : View(context) {
                 if (!navigating && edit != null) {
                     moveEdit(event)
                     editDragging = false
+                    cropPanning = false
                 } else if (!navigating && drawingTouch != MotionEvent.INVALID_POINTER_ID) {
                     continueTouch(doc, event, releasing = true)
                     if (tool == Tool.EYEDROPPER) {
@@ -346,14 +376,45 @@ internal class TracingView(context: Context) : View(context) {
         return true
     }
 
+    private fun mapHandle(crop: CanvasEdit.Crop, handle: CanvasEdit.Crop.Handle) {
+        handlePoint[0] = handle.x(crop.bounds)
+        handlePoint[1] = handle.y(crop.bounds)
+        viewport.matrix.mapPoints(handlePoint)
+    }
+
+    private fun cropHandleAt(crop: CanvasEdit.Crop, x: Float, y: Float): CanvasEdit.Crop.Handle? {
+        var nearest: CanvasEdit.Crop.Handle? = null
+        var distance = 24f * densityScale
+        for (handle in cropHandles) {
+            mapHandle(crop, handle)
+            val candidate = hypot(x - handlePoint[0], y - handlePoint[1])
+            if (candidate <= distance) {
+                nearest = handle
+                distance = candidate
+            }
+        }
+        return nearest ?: CanvasEdit.Crop.Handle.MOVE.takeIf {
+            crop.bounds.contains(floor(documentPoint[0]).toInt(), floor(documentPoint[1]).toInt())
+        }
+    }
+
     private fun moveEdit(event: MotionEvent) {
-        if (!editDragging) return
         val index = event.findPointerIndex(drawingTouch)
         if (index < 0) return
-        viewport.toDocument(event.getX(index), event.getY(index), documentPoint)
+        val screenX = event.getX(index)
+        val screenY = event.getY(index)
+        if (cropPanning) {
+            viewport.pan(screenX - lastPanX, screenY - lastPanY)
+            lastPanX = screenX
+            lastPanY = screenY
+            return
+        }
+        if (!editDragging) return
+        viewport.toDocument(screenX, screenY, documentPoint)
         val x = documentPoint[0]
         val y = documentPoint[1]
         edit?.move(x - editStartX, y - editStartY, x, y)
+        onEditPreviewChanged()
     }
 
     private fun startStroke(doc: DrawingDocument) {

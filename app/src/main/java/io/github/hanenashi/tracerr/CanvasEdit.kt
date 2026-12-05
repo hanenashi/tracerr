@@ -1,9 +1,6 @@
 package io.github.hanenashi.tracerr
 
 import android.graphics.Rect
-import kotlin.math.floor
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 internal sealed class CanvasEdit {
@@ -29,25 +26,52 @@ internal sealed class CanvasEdit {
     }
 
     class Crop(original: Rect) : CanvasEdit() {
+        enum class Handle(val horizontal: Int, val vertical: Int) {
+            NW(-1, -1), N(0, -1), NE(1, -1), E(1, 0),
+            SE(1, 1), S(0, 1), SW(-1, 1), W(-1, 0), MOVE(0, 0);
+
+            fun x(bounds: Rect) = when (horizontal) {
+                -1 -> bounds.left.toFloat()
+                1 -> bounds.right.toFloat()
+                else -> bounds.exactCenterX()
+            }
+
+            fun y(bounds: Rect) = when (vertical) {
+                -1 -> bounds.top.toFloat()
+                1 -> bounds.bottom.toFloat()
+                else -> bounds.exactCenterY()
+            }
+        }
+
         var bounds = Rect(original)
+        var handle = Handle.MOVE
         private var beforeDrag = Rect(original)
-        private var startX = 0
-        private var startY = 0
 
         override fun beginDrag(x: Float, y: Float) {
             beforeDrag = Rect(bounds)
-            startX = floor(x).toInt().coerceIn(-32768, 32767)
-            startY = floor(y).toInt().coerceIn(-32768, 32767)
         }
 
         override fun move(dx: Float, dy: Float, x: Float, y: Float) {
-            val endX = floor(x).toInt().coerceIn(-32768, 32767)
-            val endY = floor(y).toInt().coerceIn(-32768, 32767)
-            if (startX == endX && startY == endY) {
-                bounds = Rect(beforeDrag)
-                return
+            val deltaX = dx.roundToInt()
+            val deltaY = dy.roundToInt()
+            val source = beforeDrag
+            bounds = Rect(source).apply {
+                if (handle == Handle.MOVE) {
+                    offset(
+                        deltaX.coerceIn(-32768 - source.left, 32768 - source.right),
+                        deltaY.coerceIn(-32768 - source.top, 32768 - source.bottom),
+                    )
+                } else {
+                    when (handle.horizontal) {
+                        -1 -> left = (source.left + deltaX).coerceIn(maxOf(-32768, source.right - 8192), source.right - 1)
+                        1 -> right = (source.right + deltaX).coerceIn(source.left + 1, minOf(32768, source.left + 8192))
+                    }
+                    when (handle.vertical) {
+                        -1 -> top = (source.top + deltaY).coerceIn(maxOf(-32768, source.bottom - 8192), source.bottom - 1)
+                        1 -> bottom = (source.bottom + deltaY).coerceIn(source.top + 1, minOf(32768, source.top + 8192))
+                    }
+                }
             }
-            bounds = Rect(min(startX, endX), min(startY, endY), max(startX, endX) + 1, max(startY, endY) + 1)
         }
 
         override fun restoreDrag() { bounds = beforeDrag }

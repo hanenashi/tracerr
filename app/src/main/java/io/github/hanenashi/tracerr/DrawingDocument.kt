@@ -10,6 +10,8 @@ import android.graphics.Rect
 import android.graphics.Paint
 import android.net.Uri
 import java.io.IOException
+import kotlin.math.ceil
+import kotlin.math.floor
 
 internal data class ImportDefaults(
     val lockPhoto: Boolean = true,
@@ -189,6 +191,89 @@ internal class DrawingDocument private constructor(
         return true
     }
 
+    private data class ResizePlan(val next: Rect, val extents: List<Rect?>, val bytes: Long)
+
+    fun resizeProblem(dimensions: ResizeDimensions): String? {
+        if (dimensions.width !in 1..8192 || dimensions.height !in 1..8192 ||
+            dimensions.width.toLong() * dimensions.height > minOf(16_000_000L, Runtime.getRuntime().maxMemory() / 16)
+        ) return "Enter valid dimensions within the canvas size limit."
+        if (dimensions.width == width && dimensions.height == height) return null
+        return if (planResize(dimensions) == null) {
+            "Resizing with retained layer pixels would exceed the image or memory limit."
+        } else null
+    }
+
+    private fun planResize(dimensions: ResizeDimensions): ResizePlan? {
+        val next = Rect(bounds.left, bounds.top, bounds.left + dimensions.width, bounds.top + dimensions.height)
+        if (next.right > 32768 || next.bottom > 32768) return null
+        val sx = dimensions.width.toDouble() / width
+        val sy = dimensions.height.toDouble() / height
+        var bytes = 0L
+        val extents = stack.map { layer ->
+            if (layer.raster.content == null) return@map null
+            val source = layer.placement.extent(layer.raster.width, layer.raster.height)
+            val mapped = Rect(
+                floor(bounds.left + (source.left - bounds.left) * sx).toInt(),
+                floor(bounds.top + (source.top - bounds.top) * sy).toInt(),
+                ceil(bounds.left + (source.right - bounds.left) * sx).toInt(),
+                ceil(bounds.top + (source.bottom - bounds.top) * sy).toInt(),
+            )
+            if (mapped.width() !in 1..8192 || mapped.height() !in 1..8192 ||
+                mapped.left < -32768 || mapped.top < -32768 || mapped.right > 32768 || mapped.bottom > 32768
+            ) return null
+            bytes += 4L * mapped.width() * mapped.height()
+            mapped
+        }
+        val outputBytes = 4L * next.width() * next.height()
+        if (!hasMemoryFor(bytes + outputBytes)) return null
+        return ResizePlan(next, extents, bytes)
+    }
+
+    fun resize(dimensions: ResizeDimensions): Boolean {
+        if (stroke != null || resizeProblem(dimensions) != null) return false
+        if (dimensions.width == width && dimensions.height == height) return true
+        val plan = planResize(dimensions) ?: return false
+        val previousBounds = bounds
+        val layers = stack.toList()
+        val previous = layers.map { it.pixelState() }
+        val transform = Matrix().apply {
+            setScale(dimensions.width.toFloat() / width, dimensions.height.toFloat() / height,
+                bounds.left.toFloat(), bounds.top.toFloat())
+        }
+        val paint = Paint().apply { isFilterBitmap = false }
+        val resized = ArrayList<PixelState>(layers.size)
+        val allocations = ArrayList<Bitmap>(layers.size)
+        try {
+            for ((index, layer) in layers.withIndex()) {
+                val extent = plan.extents[index] ?: plan.next
+                val raster = RasterLayer(extent.width(), extent.height())
+                if (plan.extents[index] != null) {
+                    val image = raster.bitmap
+                    allocations.add(image)
+                    val canvas = Canvas(image)
+                    canvas.translate(-extent.left.toFloat(), -extent.top.toFloat())
+                    canvas.concat(transform)
+                    renderLayer(canvas, layer.raster, layer.placement, paint)
+                }
+                resized.add(PixelState(raster, null, LayerPlacement(extent.left.toFloat(), extent.top.toFloat())))
+            }
+        } catch (_: OutOfMemoryError) {
+            allocations.forEach(Bitmap::recycle)
+            return false
+        }
+        fun restoreAll(rect: Rect, pixels: List<PixelState>) {
+            bounds = rect
+            for (index in layers.indices) layers[index].restore(pixels[index])
+        }
+        restoreAll(plan.next, resized)
+        history.record(EditHistory.Edit(
+            maxOf(previous.sumOf { it.bytes() }, plan.bytes),
+            undo = { restoreAll(previousBounds, previous) },
+            redo = { restoreAll(plan.next, resized) },
+        ))
+        return true
+    }
+
     fun beginStroke(x: Int, y: Int, diameter: Int, color: Int): Boolean {
         val layer = selected?.takeIf { !it.locked && it.visible } ?: return false
         if (color == 0 && layer.raster.content == null) return true
@@ -307,8 +392,11 @@ internal class DrawingDocument private constructor(
         if (width !in 1..8192 || height !in 1..8192) return false
         // Reserve a canvas-sized PNG buffer and room for stroke snapshots and the viewport.
         val bytes = (this.width.toLong() * this.height + width.toLong() * height) * 4
-        return stack.sumOf { it.bytes } + history.bytes + bytes <= Runtime.getRuntime().maxMemory() * 4 / 5
+        return hasMemoryFor(bytes)
     }
+
+    private fun hasMemoryFor(bytes: Long): Boolean =
+        stack.sumOf { it.bytes } + history.bytes + bytes <= Runtime.getRuntime().maxMemory() * 4 / 5
 
     companion object {
         fun open(resolver: ContentResolver, uri: Uri, defaults: ImportDefaults = ImportDefaults()): DrawingDocument {
