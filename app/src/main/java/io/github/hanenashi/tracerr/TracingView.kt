@@ -37,6 +37,9 @@ internal class TracingView(context: Context) : View(context) {
     var color = Color.BLACK
     var rotationLocked = false
     var previewOffset = true
+    var historyTaps = true
+    var immersiveTap = true
+    var onToggleImmersive: () -> Unit = {}
     var pickerSource = EyedropperLoupe.Source.PHOTO
         set(value) {
             field = value
@@ -101,9 +104,11 @@ internal class TracingView(context: Context) : View(context) {
     private var drawingTouch = MotionEvent.INVALID_POINTER_ID
     private var strokeStarted = false
     private var waitingForDrag = false
+    private var waitingForDirect = false
     private var startX = 0f
     private var startY = 0f
     private val dragThreshold = ViewConfiguration.get(context).scaledTouchSlop
+    private val shortcut = FingerShortcut(dragThreshold)
     private var navigating = false
     private var firstNavId = MotionEvent.INVALID_POINTER_ID
     private var secondNavId = MotionEvent.INVALID_POINTER_ID
@@ -279,11 +284,13 @@ internal class TracingView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val doc = document ?: return false
         if (!isEnabled) return false
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) shortcut.observe(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancelInteraction()
                 drawingTouch = event.getPointerId(0)
                 val draft = edit
+                shortcut.begin(event, draft == null && tool != Tool.EYEDROPPER && (historyTaps || immersiveTap))
                 if (draft != null) {
                     viewport.toDocument(event.x, event.y, documentPoint)
                     editStartX = documentPoint[0]
@@ -309,15 +316,18 @@ internal class TracingView(context: Context) : View(context) {
                     waitingForDrag = previewOffset && offset > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
                     startX = event.x
                     startY = event.y
-                    if (!waitingForDrag) startStroke(doc)
+                    waitingForDirect = !waitingForDrag && shortcut.possible
+                    if (!waitingForDrag && !waitingForDirect) startStroke(doc)
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (!navigating) {
+                    if (strokeStarted) shortcut.block()
                     doc.finishStroke(commit = false)
                     cancelEditDrag()
                     strokeStarted = false
                     waitingForDrag = false
+                    waitingForDirect = false
                     drawingTouch = MotionEvent.INVALID_POINTER_ID
                     navigating = true
                     clearCursor()
@@ -325,8 +335,9 @@ internal class TracingView(context: Context) : View(context) {
                 if (previousPair == null) selectPair(event)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (navigating) moveViewport(doc, event)
-                else if (edit != null) moveEdit(event)
+                if (navigating) {
+                    if (!shortcut.possible) moveViewport(doc, event)
+                } else if (edit != null) moveEdit(event)
                 else continueTouch(doc, event, releasing = false)
             }
             MotionEvent.ACTION_POINTER_UP -> {
@@ -336,6 +347,7 @@ internal class TracingView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP -> {
+                val fingers = if (navigating) shortcut.releasedCount() else 0
                 if (!navigating && edit != null) {
                     moveEdit(event)
                     editDragging = false
@@ -351,6 +363,11 @@ internal class TracingView(context: Context) : View(context) {
                     performClick()
                 }
                 endGesture()
+                when (fingers) {
+                    2 -> if (historyTaps) undo()
+                    3 -> if (historyTaps) redo()
+                    4 -> if (immersiveTap) onToggleImmersive()
+                }
             }
             MotionEvent.ACTION_CANCEL -> cancelInteraction()
         }
@@ -419,6 +436,7 @@ internal class TracingView(context: Context) : View(context) {
 
     private fun startStroke(doc: DrawingDocument) {
         waitingForDrag = false
+        waitingForDirect = false
         strokeStarted = doc.beginStroke(cursorX, cursorY, diameter, if (tool == Tool.ERASER) 0 else color)
         if (!strokeStarted) onCannotDraw()
     }
@@ -427,6 +445,10 @@ internal class TracingView(context: Context) : View(context) {
         val index = event.findPointerIndex(drawingTouch)
         if (index < 0) return
         val type = event.getToolType(index)
+        if (waitingForDirect && (!shortcut.possible || releasing)) {
+            updateCursor(startX, startY, type)
+            startStroke(doc)
+        }
         if (strokeStarted) {
             for (sample in 0 until event.historySize) {
                 updateCursor(event.getHistoricalX(index, sample), event.getHistoricalY(index, sample), type)
@@ -506,6 +528,8 @@ internal class TracingView(context: Context) : View(context) {
     private fun endGesture() {
         strokeStarted = false
         waitingForDrag = false
+        waitingForDirect = false
+        shortcut.clear()
         drawingTouch = MotionEvent.INVALID_POINTER_ID
         navigating = false
         firstNavId = MotionEvent.INVALID_POINTER_ID

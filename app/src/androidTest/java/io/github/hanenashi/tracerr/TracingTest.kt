@@ -513,6 +513,55 @@ class TracingTest {
         assertArrayEquals(before, pixels())
     }
 
+    @Test
+    fun tapChordsResolveOnceAndActiveStrokeCancellationPreservesHistory() = onUi { context ->
+        val doc = reference(context)
+        val view = TracingView(context).apply { layout(0, 0, 360, 360); open(doc) }
+        val layer = checkNotNull(doc.selected)
+        assertTrue(doc.beginStroke(30, 20, 1, Color.RED))
+        doc.finishStroke(true)
+        var toggled = 0
+        view.onToggleImmersive = { toggled++ }
+        val fingers = arrayOf(Contact(5, 140f, 170f), Contact(7, 220f, 170f),
+            Contact(2, 140f, 215f), Contact(9, 220f, 215f))
+
+        fun chord(count: Int) {
+            send(view, MotionEvent.ACTION_DOWN, fingers[0])
+            for (size in 2..count) send(view,
+                MotionEvent.ACTION_POINTER_DOWN or ((size - 1) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                *fingers.copyOfRange(0, size))
+            for (size in count downTo 2) send(view,
+                MotionEvent.ACTION_POINTER_UP or ((size - 1) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                *fingers.copyOfRange(0, size))
+            send(view, MotionEvent.ACTION_UP, fingers[0])
+        }
+        chord(2)
+        assertEquals(0, layer.pixel(30, 20))
+        chord(3)
+        assertEquals(Color.RED, layer.pixel(30, 20))
+        chord(4)
+        assertEquals(1, toggled)
+        assertEquals(Color.RED, layer.pixel(30, 20))
+        assertEquals(1, layer.raster.bitmap.pixels().count { it != 0 })
+
+        send(view, MotionEvent.ACTION_DOWN, fingers[0])
+        val moved = fingers[0].copy(y = fingers[0].y + 45f)
+        send(view, MotionEvent.ACTION_MOVE, moved)
+        assertTrue(layer.raster.bitmap.pixels().count { it != 0 } > 1)
+        send(view, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), moved, fingers[1])
+        send(view, MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), moved, fingers[1])
+        send(view, MotionEvent.ACTION_UP, moved)
+        assertEquals(1, layer.raster.bitmap.pixels().count { it != 0 })
+        assertEquals(Color.RED, layer.pixel(30, 20))
+        view.tool = TracingView.Tool.EYEDROPPER
+        chord(2)
+        assertEquals(Color.RED, layer.pixel(30, 20))
+        view.beginCrop()
+        chord(4)
+        assertEquals(1, toggled)
+        assertEquals(Rect(0, 0, 60, 40), doc.bounds)
+    }
+
     private fun onUi(test: (Context) -> Unit) {
         val instrument = InstrumentationRegistry.getInstrumentation()
         var failure: Throwable? = null

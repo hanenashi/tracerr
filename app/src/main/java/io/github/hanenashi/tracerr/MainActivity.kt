@@ -64,6 +64,8 @@ class MainActivity : Activity() {
         canvas = TracingView(this).apply {
             setBackgroundColor(0xff121416.toInt())
             previewOffset = preferences.getBoolean("previewOffset", true)
+            historyTaps = preferences.getBoolean("historyTaps", true)
+            immersiveTap = preferences.getBoolean("immersiveTap", true)
         }
         empty = TextView(this).apply {
             text = "Open a photo to start tracing"
@@ -275,6 +277,14 @@ class MainActivity : Activity() {
         content.toggle("Preview offset strokes", canvas.previewOffset) {
             canvas.previewOffset = it
             preferences.edit().putBoolean("previewOffset", it).apply()
+        }
+        content.toggle("Two-finger undo and three-finger redo", canvas.historyTaps) {
+            canvas.historyTaps = it
+            preferences.edit().putBoolean("historyTaps", it).apply()
+        }
+        content.toggle("Four-finger interface toggle", canvas.immersiveTap) {
+            canvas.immersiveTap = it
+            preferences.edit().putBoolean("immersiveTap", it).apply()
         }
         val offsetDirection = Button(this).apply {
             isAllCaps = false
