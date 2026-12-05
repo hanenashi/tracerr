@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
 Updated: 2026-12-05
-Status: M1, M2 and the B22–B31 refinement pass are implemented in v0.2.0-rc.2, installed on the owner's Pixel. Hands-on feedback now defines M3: straightforward project persistence first (B33–B35), followed by targeted GUI fixes/refinements (B36–B39). The owner will explicitly authorize implementation. No elaborate autosave/recovery system or movable toolbox is requested.
+Status: M1, M2 and the B22–B31 refinement pass are implemented in v0.2.0-rc.2, installed on the owner's Pixel. Hands-on feedback now defines M3: straightforward project persistence first (B33–B35), followed by targeted GUI and eyedropper refinements (B36–B41). The owner will explicitly authorize implementation. No elaborate autosave/recovery system or movable toolbox is requested.
 
 ## 1. Purpose
 
@@ -110,7 +110,7 @@ The user explicitly likes this idea. Provide optional finger-offset drawing so t
 - Draw at a crosshair displaced from the touch position, rather than under the finger.
 - Offset remains constant in screen space (dp), independent of zoom and rotation.
 - Adjustable distance and direction, including zero. M1 defaults offset to off; an offset around 40 dp above the finger is a suggested starting point when enabled; validate on real hardware.
-- Pencil, eraser and eyedropper must use the same effective cursor position.
+- Pencil and eraser share their configured drawing offset. The eyedropper uses the same screen-to-document coordinate mapping but gains an independently configurable distance and direction in B40.
 - Show an accurate crosshair/brush footprint, including at high zoom.
 - Stylus can use zero offset by default; pressure sensitivity disabled by default.
 - Convert the displaced screen point through the inverse viewport transform before mapping to the layer pixel.
@@ -133,7 +133,7 @@ M2 implemented offset pre-mark preview: quick tap places a dot, drag past touch 
 
 Requested: while touching/dragging with the picker, show a live, enlarged pixel-sharp view of the sampled location, following the cursor without being obscured by the finger. Highlight the actual selected pixel or sampling footprint and display the live colour swatch. Honour the same effective cursor/offset mapping as drawing and show the real source pixels, not a washed-out opacity preview. M2 confirms selection on release and returns to Pencil.
 
-Proposed sampling choices: exact 1 × 1 pixel (retain this as an essential option), 3 × 3 or 5 × 5 area average for noisy photo colours. Define edge and alpha handling if averages are implemented. Automatic return to Pencil is implemented in M2. A loupe must not change document pixels.
+B40 promotes the sampling choices to next-pass scope: exact 1 × 1 pixel, 3 × 3 or 5 × 5 pixel area averages for noisy photo colours, with an independently adjustable picker offset and a pixel-accurate sampling footprint. See section 9c for the agreed direction and proposed edge/alpha handling. Automatic return to Pencil is implemented in M2. A loupe must not change document pixels.
 
 ### M1 hands-on feedback: crop and transform
 
@@ -230,11 +230,11 @@ Confirmed direction: unified ordinary raster layers with individual locking, con
 
 ### M2 refinement pass — editing ergonomics and canvas-first GUI (implemented)
 
-B22–B31 implemented in v0.2.0-rc.2, with 15 passing emulator instrumentation tests reported in development.md. Real-phone feedback motivates B36–B39. B32 as a separate movable toolbox remains deferred, superseded for current purposes by the fixed floating capsules in B38.
+B22–B31 implemented in v0.2.0-rc.2, with 15 passing emulator instrumentation tests reported in development.md. Real-phone feedback motivates B36–B41. B32 as a separate movable toolbox remains deferred, superseded for current purposes by the fixed floating capsules in B38.
 
 ### M3 — simple persistence, then targeted GUI fixes
 
-Next authorized pass: implement B33–B35 (manual save/load, workspace restore and empty-canvas Open) first. Verify saving and reopening before proceeding to B36–B39 (lock glyphs, clipped settings overlay, floating capsule bars, direct access to canvas tools). No continuous autosave, recovery browser, full-history persistence or other deferred features. See sections 7 and 9c.
+Next authorized pass: implement B33–B35 (manual save/load, workspace restore and empty-canvas Open) first. Verify saving and reopening before proceeding to B36–B41 (lock glyphs, clipped settings overlay, floating capsule bars, direct access to canvas tools, eyedropper offset and area sampling, recognizable Settings icon). No continuous autosave, recovery browser, full-history persistence or other deferred features. See sections 7 and 9c.
 
 ### Acceptance checks for M1 (retain as regression checks)
 
@@ -254,7 +254,7 @@ Next authorized pass: implement B33–B35 (manual save/load, workspace restore a
 | --- | --- | --- |
 | B01–B02 | Live offset pencil/eraser footprint; position before committing a mark | Implemented in M2 |
 | B03 | Live pixel-sharp eyedropper loupe | Implemented in M2 |
-| B04–B05 | Area-average sampling; automatic return to pencil | Average sampling deferred; return to Pencil implemented |
+| B04–B05 | Area-average sampling; automatic return to pencil | Average sampling now in scope under B40; return to Pencil implemented |
 | B06–B07 | Canvas crop; base photo move/resize/rotation | Implemented in M2; refine in B22 |
 | B08–B10 | Non-destructive transforms/crop; exact dimensions/aspect ratios; transform all layers together | M2 placement metadata and retained crop pixels; exact resizing B23; general group transform deferred |
 | B11–B16 | Multiple drawing layers; visibility; opacity; ordering; selection; add/delete/clear | M2 layer-system baseline; see development.md |
@@ -358,6 +358,8 @@ Retain all nine M2 instrumentation tests and earlier pixel-integrity checks. Add
 | B37 | Settings/panels constrained to viewport with scrolling | GUI bug |
 | B38 | Fixed floating rounded capsule toolbars, top and bottom | GUI refinement |
 | B39 | Dedicated canvas tools icon/menu | GUI refinement |
+| B40 | Independent eyedropper offset and exact/area sampling cursor | Tool refinement |
+| B41 | Recognizable cogwheel Settings glyph | GUI fix |
 
 ### B33–B35 — Persistence and empty canvas
 
@@ -403,6 +405,21 @@ Add a conventional crop/canvas-tools glyph to the upper document toolbar. Tappin
 
 Keep individual layer transformations in Layers. Do not duplicate the implementations, add redundant permanent buttons for all three actions or bury document operations in layer management. Popup must fit the available screen and not move the artwork or pass touches to it. Saved/reopened projects cannot recover previously discarded outside-canvas content.
 
+### B40 — Independent eyedropper offset and precise/area sampling
+
+The owner requests a dedicated offset for the eyedropper and a visible, precise sampling cursor. This also promotes previously deferred B04 area averaging into the current pass.
+
+- Independently adjustable picker offset distance and direction, including zero; persist as app preferences. Do not silently change pencil/eraser offset settings. Reuse the existing inverse viewport and layer-coordinate mapping; the offset remains in screen space regardless of zoom or rotation.
+- Offer exact 1 × 1 pixel sampling and 3 × 3 / 5 × 5 pixel area averages. Default to exact sampling. Provide a compact, discoverable control for sampling size alongside the existing source selection.
+- The on-canvas cursor and live nearest-neighbour loupe must outline/highlight precisely the pixel or pixel region being sampled, including at high zoom, arbitrary view rotation and transformed layer placement. Use the same sampling coordinates for cursor, loupe, live color swatch and committed result.
+- Preserve the existing source modes (base photo, active layer, visible composite). Source-layer sampling ignores display opacity, lock and visibility. Composite mode respects normal visible compositing.
+- For transformed source layers, make the sampling grid explicit and keep preview and result consistent. Define averaging and alpha/edge behavior rather than silently inventing pixels. Suggested simple policy: average valid in-bounds nontransparent samples weighted by their alpha; if no valid samples exist, do not replace the selected color. Document the actual policy and test it.
+- Confirm on release and return to Pencil as before. Cancel/multitouch/navigation must not inadvertently pick a color or paint. Neither preview nor sampling creates an artwork edit or undo entry. Avoid introducing other picker modes or unrelated color tools.
+
+### B41 — Recognizable Settings icon
+
+The present radial-spoke glyph resembles a sun/brightness control rather than Settings. Replace it with a conventional cogwheel with unmistakable broad gear teeth and a hollow center, using the existing monochrome icon family. Check readability at actual toolbar size. Retain its existing action, touch target and accessible Settings label; do not change the underlying settings behavior.
+
 ### M3 acceptance and regression checks
 
 Retain all 15 rc.2 instrumentation tests and relevant M1/M2 behavior. Add focused checks for:
@@ -414,11 +431,13 @@ Retain all 15 rc.2 instrumentation tests and relevant M1/M2 behavior. Add focuse
 - Lock glyphs visibly differ at real toolbar size without relying on color.
 - Settings and Layers remain within safe viewport and all controls are reachable by scroll in both orientations. No touches leak to the artwork; header Close and Back work.
 - Top/bottom floating capsules and canvas-tools popup respect insets, maintain useful touch targets and preserve a known canvas point's screen position when toggled. Crop/resize/bounds route to the existing operations.
+- Picker offset remains independent of the drawing offset; verify exact and area samples against known test pixels, including edges, alpha, locked/hidden source layers and composite mode. Confirm cursor and loupe match the sampled footprint at different zooms, angles and layer transforms; no unwanted selection on cancel or navigation.
+- The Settings glyph reads as a gear, not a sun, at handset toolbar size; preserves existing settings access.
 - Run build, lint, relevant automated tests and emulator smoke checks; clearly distinguish actual device tests from pending handset checks. Publish a tested APK only when the next pass is authorized.
 
 ## 10. CLI handoff
 
-Read this file, AGENTS.md and development.md before planning implementation. M2 v0.2.0-rc.2 is the working baseline; do not restart it. When authorized, implement B33–B35 first, then B36–B39. Retain the existing project-local agent configuration. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. M2 v0.2.0-rc.2 is the working baseline; do not restart it. When authorized, implement B33–B35 first, then B36–B41. Retain the existing project-local agent configuration. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 
