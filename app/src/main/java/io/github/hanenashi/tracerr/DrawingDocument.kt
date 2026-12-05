@@ -73,7 +73,7 @@ internal class DrawingDocument private constructor(
     private val stack = mutableListOf(photo)
     val layers: List<DrawingLayer> get() = stack
     val importedPhoto get() = stack.firstOrNull { it === importedIdentity.get() }
-    private val importedIdentity = java.lang.ref.WeakReference(photo)
+    private var importedIdentity = java.lang.ref.WeakReference(photo)
     private var layerNumber = 0
     var selected: DrawingLayer? = photo
         private set
@@ -134,6 +134,76 @@ internal class DrawingDocument private constructor(
             redo = erase,
         ))
         return true
+    }
+
+    fun mergeDownProblem(top: DrawingLayer): String? {
+        val index = stack.indexOf(top)
+        if (index <= 0) return "There is no layer underneath."
+        val bottom = stack[index - 1]
+        if (top.locked || bottom.locked) return "Unlock both layers to merge."
+        if (!top.visible || !bottom.visible) return "Show both layers to merge."
+        if (top.exportIncluded != bottom.exportIncluded) return "Both layers must have the same Include in PNG setting."
+        val extent = mergedExtent(bottom, top)
+        if (!extent.isEmpty && !canAllocate(extent.width(), extent.height())) {
+            return "Merging with retained pixels would exceed the image or memory limit."
+        }
+        return null
+    }
+
+    fun mergeDown(top: DrawingLayer): Boolean {
+        if (stroke != null || mergeDownProblem(top) != null) return false
+        val index = stack.indexOf(top) - 1
+        val bottom = stack[index]
+        val content = mergedExtent(bottom, top)
+        val extent = if (content.isEmpty) bounds else content
+        val raster = RasterLayer(extent.width(), extent.height())
+        if (!content.isEmpty) {
+            try {
+                val target = Canvas(raster.bitmap)
+                target.translate(-extent.left.toFloat(), -extent.top.toFloat())
+                val paint = Paint().apply { isFilterBitmap = false }
+                for (layer in listOf(bottom, top)) {
+                    paint.alpha = opacityByte(layer)
+                    renderLayer(target, layer.raster, layer.placement, paint)
+                }
+            } catch (_: OutOfMemoryError) {
+                raster.content?.recycle()
+                return false
+            }
+        }
+        val merged = DrawingLayer(
+            bottom.name, raster, exportIncluded = top.exportIncluded,
+            placement = LayerPlacement(extent.left.toFloat(), extent.top.toFloat()),
+        )
+        val previousPhoto = importedIdentity
+        val mergedPhoto = if (importedPhoto === bottom || importedPhoto === top) {
+            java.lang.ref.WeakReference(merged)
+        } else previousPhoto
+        val previousSelection = selected
+        val apply = {
+            stack.removeAt(index + 1)
+            stack[index] = merged
+            selected = merged
+            importedIdentity = mergedPhoto
+        }
+        apply()
+        history.record(EditHistory.Edit(
+            maxOf(top.bytes + bottom.bytes, merged.bytes),
+            undo = {
+                stack[index] = bottom
+                stack.add(index + 1, top)
+                selected = previousSelection
+                importedIdentity = previousPhoto
+            },
+            redo = apply,
+        ))
+        return true
+    }
+
+    private fun mergedExtent(bottom: DrawingLayer, top: DrawingLayer) = Rect().apply {
+        for (layer in listOf(bottom, top)) {
+            if (layer.raster.content != null) union(layer.placement.extent(layer.raster.width, layer.raster.height))
+        }
     }
 
     fun reorder(layer: DrawingLayer, delta: Int) {
@@ -346,12 +416,14 @@ internal class DrawingDocument private constructor(
     ) {
         for (layer in stack) {
             if (!layer.visible || layer.opacity == 0 || (exporting && !layer.exportIncluded)) continue
-            paint.alpha = (layer.opacity * 255 + 50) / 100
+            paint.alpha = opacityByte(layer)
             val placement = if (layer === previewLayer) previewPlacement ?: layer.placement else layer.placement
             renderLayer(canvas, layer.raster, placement, paint)
         }
         paint.alpha = 255
     }
+
+    private fun opacityByte(layer: DrawingLayer) = (layer.opacity * 255 + 50) / 100
 
     private fun renderLayer(canvas: Canvas, raster: RasterLayer, placement: LayerPlacement, paint: Paint) {
         val bitmap = raster.content ?: return

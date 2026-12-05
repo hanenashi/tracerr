@@ -466,6 +466,53 @@ class TracingTest {
         assertEquals(Rect(10, 8, 90, 56), doc.bounds)
     }
 
+    @Test
+    fun mergeDownFlattensNormalAppearanceAndRestoresBothLayersOnUndo() = onUi { context ->
+        val doc = reference(context)
+        val bottom = checkNotNull(doc.selected)
+        assertTrue(doc.beginStroke(30, 20, 1, Color.BLUE))
+        doc.finishStroke(true)
+        doc.setOpacity(bottom, 60)
+        val top = doc.add()
+        assertTrue(doc.beginStroke(30, 20, 1, Color.RED))
+        doc.finishStroke(true)
+        assertTrue(doc.beginStroke(9, 9, 1, Color.GREEN))
+        doc.finishStroke(true)
+        doc.setOpacity(top, 42)
+        assertTrue(doc.transform(top, LayerPlacement(1f, 1f, 2f, 90f)))
+        doc.setLocked(bottom, true)
+        assertFalse(doc.mergeDown(top))
+        doc.setLocked(bottom, false)
+        doc.setVisible(top, false)
+        assertFalse(doc.mergeDown(top))
+        doc.setVisible(top, true)
+        doc.setExportIncluded(top, false)
+        assertFalse(doc.mergeDown(top))
+        doc.setExportIncluded(top, true)
+        assertTrue(doc.crop(Rect(29, 19, 33, 23)))
+        fun pixels(): IntArray {
+            val result = Bitmap.createBitmap(doc.width, doc.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(result)
+            canvas.translate(-doc.bounds.left.toFloat(), -doc.bounds.top.toFloat())
+            doc.render(canvas, android.graphics.Paint().apply { isFilterBitmap = false }, exporting = true)
+            return result.pixels()
+        }
+        val before = pixels()
+        assertTrue(doc.mergeDown(top))
+        val merged = checkNotNull(doc.selected)
+        assertTrue(merged !== top && merged !== bottom && merged.exportIncluded)
+        assertEquals(100, merged.opacity)
+        assertArrayEquals(before, pixels())
+        assertTrue(merged.raster.width > doc.width)
+        doc.undo()
+        assertTrue(doc.selected === top)
+        assertEquals(LayerPlacement(1f, 1f, 2f, 90f), top.placement)
+        assertEquals(60, bottom.opacity)
+        assertArrayEquals(before, pixels())
+        doc.redo()
+        assertArrayEquals(before, pixels())
+    }
+
     private fun onUi(test: (Context) -> Unit) {
         val instrument = InstrumentationRegistry.getInstrumentation()
         var failure: Throwable? = null

@@ -405,9 +405,23 @@ class MainActivity : Activity() {
                         canvas.beginTransform(selected)
                     }
                 })
+                val mergeProblem = doc.mergeDownProblem(selected)
+                content.addView(Button(this).apply {
+                    text = "Merge down"
+                    isEnabled = mergeProblem == null
+                    setOnClickListener {
+                        if (!doc.mergeDown(selected)) notify(doc.mergeDownProblem(selected) ?: "Could not allocate the merged layer.")
+                        updateDocument()
+                        rebuild()
+                    }
+                })
+                if (mergeProblem != null && index > 0) {
+                    content.addView(TextView(this).apply { text = mergeProblem; textSize = 12f })
+                }
                 content.toggle("Include in PNG", selected.exportIncluded) {
                     doc.setExportIncluded(selected, it)
                     updateDocument()
+                    rebuild()
                 }
             }
             val actions = toolbar()
