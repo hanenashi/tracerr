@@ -16,9 +16,11 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -50,13 +52,24 @@ class MainActivity : Activity() {
     private lateinit var size: Button
     private lateinit var angle: Button
     private lateinit var fit: Button
+    private lateinit var root: FrameLayout
+    private lateinit var topScroll: HorizontalScrollView
+    private lateinit var topBar: LinearLayout
     private lateinit var toolBar: LinearLayout
+    private lateinit var sampleSource: Button
+    private lateinit var immersiveButton: Button
+    private lateinit var restoreButton: Button
+    private lateinit var panelHost: FrameLayout
+    private var panel: LinearLayout? = null
+    private var panelOnClose: (() -> Unit)? = null
+    private val chromeInsets = Rect()
+    private var immersive = false
     private lateinit var editBar: LinearLayout
     private var editReadout: TextView? = null
 
     private val swatchColor = GradientDrawable()
     private var busy = false
-    private var unregisterEditBack: (() -> Unit)? = null
+    private var unregisterBack: (() -> Unit)? = null
     private val preferences by lazy { getSharedPreferences("tracing", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,24 +92,25 @@ class MainActivity : Activity() {
             addView(canvas, FrameLayout.LayoutParams(-1, -1))
             addView(empty, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
-        val top = toolbar()
-        open = top.button("Open", "Open reference photo", ::choosePhoto)
-        export = top.button("PNG", "Export transparent PNG", ::chooseExport)
-        undo = top.button("Undo", "Undo edit", canvas::undo)
-        redo = top.button("Redo", "Redo edit", canvas::redo)
-        photo = top.button("Photo", "Toggle reference photo") {
+        val top = toolbar().also { topBar = it }
+        open = top.iconButton(ToolbarIcon.Glyph.OPEN, "Open reference photo", ::choosePhoto)
+        export = top.iconButton(ToolbarIcon.Glyph.EXPORT, "Export transparent PNG", ::chooseExport)
+        undo = top.iconButton(ToolbarIcon.Glyph.UNDO, "Undo edit", canvas::undo)
+        redo = top.iconButton(ToolbarIcon.Glyph.REDO, "Redo edit", canvas::redo)
+        photo = top.iconButton(ToolbarIcon.Glyph.PHOTO, "Toggle reference photo") {
             canvas.document?.let { doc ->
                 doc.importedPhoto?.let { doc.setVisible(it, !it.visible) }
                 updateDocument()
             }
         }
-        layers = top.button("Layers", "Show layers", ::showLayers)
-        settings = top.button("Settings", "Tracing settings", ::showSettings)
+        layers = top.iconButton(ToolbarIcon.Glyph.LAYERS, "Show layers", ::showLayers)
+        settings = top.iconButton(ToolbarIcon.Glyph.SETTINGS, "Tracing settings", ::showSettings)
+        immersiveButton = top.iconButton(ToolbarIcon.Glyph.IMMERSIVE, "Enter immersive mode", ::toggleImmersive)
 
         val bottom = toolbar().also { toolBar = it }
-        pencil = bottom.button("Pencil", "Pencil") { selectTool(TracingView.Tool.PENCIL) }
-        eraser = bottom.button("Eraser", "Eraser") { selectTool(TracingView.Tool.ERASER) }
-        picker = bottom.button("Pick", "Pick colour") { selectTool(TracingView.Tool.EYEDROPPER) }
+        pencil = bottom.iconButton(ToolbarIcon.Glyph.PENCIL, "Pencil") { selectTool(TracingView.Tool.PENCIL) }
+        eraser = bottom.iconButton(ToolbarIcon.Glyph.ERASER, "Eraser") { selectTool(TracingView.Tool.ERASER) }
+        picker = bottom.iconButton(ToolbarIcon.Glyph.PICK, "Pick colour") { selectTool(TracingView.Tool.EYEDROPPER) }
         picker.setOnLongClickListener { showPickerSource(); true }
         swatch = FrameLayout(this).apply {
             val size = dp(22)
@@ -106,30 +120,51 @@ class MainActivity : Activity() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
         size = bottom.button("1 px", "Brush diameter in document pixels") { showSize() }
+        sampleSource = bottom.button("Photo", "Eyedropper source", ::showPickerSource)
         angle = bottom.button("0°", "Reset rotation to zero") { canvas.rotateTo(0f) }
         angle.setOnLongClickListener { showAngles(); true }
-        fit = bottom.button("Fit", "Fit canvas and reset rotation", canvas::fitAndReset)
+        fit = bottom.iconButton(ToolbarIcon.Glyph.FIT, "Fit canvas and reset rotation", canvas::fitAndReset)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            isMotionEventSplittingEnabled = false
-            setBackgroundColor(0xff1b1e21.toInt())
-            addView(top, LinearLayout.LayoutParams(-1, dp(48)))
-            addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(bottom, LinearLayout.LayoutParams(-1, dp(48)))
-            editBar = toolbar().apply { visibility = View.GONE }
-            addView(editBar, LinearLayout.LayoutParams(-1, dp(48)))
+        topScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            isClickable = true
+            addView(topBar, FrameLayout.LayoutParams(dp(8 * 48 + 4), dp(48)))
         }
-        root.setOnApplyWindowInsetsListener { view, insets ->
-            if (Build.VERSION.SDK_INT >= 30) {
-                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-            }
+        editBar = toolbar()
+        restoreButton = ToolIconButton(ToolbarIcon.Glyph.RESTORE, "Restore controls", ::toggleImmersive).apply {
+            setBackgroundColor(0xd922272b.toInt())
+        }
+        panelHost = FrameLayout(this).apply {
+            isMotionEventSplittingEnabled = false
+            visibility = View.GONE
+        }
+        root = FrameLayout(this).apply {
+            isMotionEventSplittingEnabled = false
+            setBackgroundColor(0xff121416.toInt())
+            addView(stage, FrameLayout.LayoutParams(-1, -1))
+            addView(topScroll, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP))
+            addView(bottom, FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM))
+            addView(editBar, FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM))
+            addView(restoreButton, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.RIGHT))
+            addView(panelHost, FrameLayout.LayoutParams(-1, -1))
+        }
+        root.addOnLayoutChangeListener { _, left, topEdge, right, bottomEdge, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottomEdge - topEdge != oldBottom - oldTop) positionChrome()
+        }
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            updateChromeInsets(insets)
             insets
         }
-        @Suppress("DEPRECATION")
-        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        configureEdgeToEdge()
         setContentView(root)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val dispatcher = onBackInvokedDispatcher
+            val callback = OnBackInvokedCallback(::handleBack)
+            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            unregisterBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
+        }
+        canvas.onToggleImmersive = ::toggleImmersive
         canvas.onChanged = ::refresh
         canvas.onViewportChanged = ::refreshAngle
         canvas.onEditChanged = ::refreshEditBar
@@ -148,6 +183,118 @@ class MainActivity : Activity() {
         }
         canvas.onEmptySample = { notify("Point at a nontransparent pixel in the chosen source.") }
         refresh()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureEdgeToEdge() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            window.decorView.systemUiVisibility = EDGE_FLAGS
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateChromeInsets(insets: WindowInsets) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val safe = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            chromeInsets.set(safe.left, safe.top, safe.right, safe.bottom)
+        } else {
+            val cutout = insets.displayCutout
+            chromeInsets.set(
+                maxOf(insets.stableInsetLeft, cutout?.safeInsetLeft ?: 0),
+                maxOf(insets.stableInsetTop, cutout?.safeInsetTop ?: 0),
+                maxOf(insets.stableInsetRight, cutout?.safeInsetRight ?: 0),
+                maxOf(insets.stableInsetBottom, cutout?.safeInsetBottom ?: 0),
+            )
+        }
+        positionChrome()
+    }
+
+    private fun positionChrome() {
+        for (view in listOf(topScroll, toolBar, editBar, restoreButton)) {
+            val params = view.layoutParams as FrameLayout.LayoutParams
+            params.setMargins(chromeInsets.left, chromeInsets.top, chromeInsets.right, chromeInsets.bottom)
+            view.layoutParams = params
+        }
+        panel?.let { card ->
+            val availableWidth = (root.width - chromeInsets.left - chromeInsets.right - dp(12)).coerceAtLeast(dp(1))
+            val availableHeight = (root.height - chromeInsets.top - chromeInsets.bottom - dp(12)).coerceAtLeast(dp(1))
+            val params = FrameLayout.LayoutParams(minOf(dp(460), availableWidth), minOf(dp(440), availableHeight),
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            params.setMargins(chromeInsets.left + dp(6), chromeInsets.top + dp(6),
+                chromeInsets.right + dp(6), chromeInsets.bottom + dp(6))
+            card.layoutParams = params
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun toggleImmersive() {
+        if (busy || panel != null || canvas.edit != null || canvas.document == null) return
+        canvas.cancelInteraction()
+        immersive = !immersive
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.apply {
+                systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (immersive) hide(WindowInsets.Type.systemBars()) else show(WindowInsets.Type.systemBars())
+            }
+        } else {
+            window.decorView.systemUiVisibility = EDGE_FLAGS or if (immersive) {
+                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            } else 0
+        }
+        refreshChrome()
+    }
+
+    private fun refreshChrome() {
+        val editing = canvas.edit != null
+        topScroll.visibility = if (!immersive && !editing) View.VISIBLE else View.GONE
+        toolBar.visibility = if (!immersive && !editing) View.VISIBLE else View.GONE
+        editBar.visibility = if (editing) View.VISIBLE else View.GONE
+        restoreButton.visibility = if (immersive) View.VISIBLE else View.GONE
+    }
+
+    private fun showPanel(title: String, content: View, onClose: (() -> Unit)? = null) {
+        closePanel()
+        canvas.cancelInteraction()
+        panelOnClose = onClose
+        val scrim = View(this).apply {
+            setBackgroundColor(0x38000000)
+            contentDescription = "Dismiss $title"
+            setOnClickListener { closePanel() }
+        }
+        panelHost.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xff202428.toInt())
+            isClickable = true
+        }
+        val heading = toolbar()
+        heading.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        heading.addView(Button(this).apply {
+            text = "Close"
+            setOnClickListener { closePanel() }
+        }, LinearLayout.LayoutParams(dp(80), dp(48)))
+        card.addView(heading)
+        card.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        panel = card
+        panelHost.addView(card)
+        panelHost.visibility = View.VISIBLE
+        positionChrome()
+    }
+
+    private fun closePanel() {
+        if (panel == null) return
+        panel = null
+        panelHost.removeAllViews()
+        panelHost.visibility = View.GONE
+        panelOnClose?.invoke()
+        panelOnClose = null
     }
 
     private fun choosePhoto() {
@@ -327,9 +474,7 @@ class MainActivity : Activity() {
         content.toggle("Add drawing layer", preferences.getBoolean("addDrawingLayer", true)) {
             preferences.edit().putBoolean("addDrawingLayer", it).apply()
         }
-        val scroll = ScrollView(this).apply { addView(content) }
-        AlertDialog.Builder(this).setTitle("Tracing settings").setView(scroll)
-            .setPositiveButton("Done", null).show()
+        showPanel("Tracing settings", content)
     }
 
     private fun updateDocument() {
@@ -341,8 +486,6 @@ class MainActivity : Activity() {
         val doc = canvas.document ?: return
         canvas.cancelInteraction()
         val content = dialogContent()
-        val scroll = ScrollView(this).apply { addView(content) }
-        lateinit var dialog: AlertDialog
         fun rebuild() {
             content.removeAllViews()
             val selected = doc.selected
@@ -411,7 +554,7 @@ class MainActivity : Activity() {
                     text = "Transform selected layer"
                     isEnabled = !selected.locked
                     setOnClickListener {
-                        dialog.dismiss()
+                        closePanel()
                         canvas.beginTransform(selected)
                     }
                 })
@@ -437,21 +580,20 @@ class MainActivity : Activity() {
             val actions = toolbar()
             actions.button("Add layer", "Add drawing layer") { doc.add(); updateDocument(); rebuild() }
             actions.button("Crop canvas", "Crop canvas") {
-                dialog.dismiss()
+                closePanel()
                 canvas.beginCrop()
             }
             content.addView(actions)
             content.addView(Button(this).apply {
                 text = "Resize image"
                 setOnClickListener {
-                    dialog.dismiss()
+                    closePanel()
                     showImageResize(doc)
                 }
             })
         }
         rebuild()
-        dialog = AlertDialog.Builder(this).setTitle("Layers").setView(scroll)
-            .setPositiveButton("Done", null).show()
+        showPanel("Layers", content)
     }
 
     private fun LinearLayout.toggle(label: String, initial: Boolean, update: (Boolean) -> Unit) {
@@ -465,15 +607,6 @@ class MainActivity : Activity() {
 
     private fun refreshEditBar() {
         val edit = canvas.edit
-        if (edit == null) {
-            unregisterEditBack?.invoke()
-            unregisterEditBack = null
-        } else if (Build.VERSION.SDK_INT >= 33 && unregisterEditBack == null) {
-            val dispatcher = onBackInvokedDispatcher
-            val callback = OnBackInvokedCallback { canvas.discardEdit() }
-            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
-            unregisterEditBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
-        }
         editBar.removeAllViews()
         editReadout = null
         if (edit != null) {
@@ -485,8 +618,7 @@ class MainActivity : Activity() {
             }
             refreshEditReadout()
         }
-        toolBar.visibility = if (edit == null) View.VISIBLE else View.GONE
-        editBar.visibility = if (edit == null) View.GONE else View.VISIBLE
+        refreshChrome()
         when (edit) {
             is CanvasEdit.Transform -> {
                 editBar.button("Scale", "Scale layer") { transformSlider(edit, scale = true) }
@@ -680,6 +812,17 @@ class MainActivity : Activity() {
         redo.isEnabled = active && idle && doc?.canRedo == true
         for (control in listOf(layers, pencil, eraser, picker, size, angle, fit)) control.isEnabled = active && idle
         settings.isEnabled = idle
+        immersiveButton.isEnabled = active && idle
+        val sampling = canvas.tool == TracingView.Tool.EYEDROPPER
+        size.visibility = if (sampling) View.GONE else View.VISIBLE
+        swatch.visibility = if (canvas.tool == TracingView.Tool.PENCIL) View.VISIBLE else View.GONE
+        sampleSource.visibility = if (sampling) View.VISIBLE else View.GONE
+        sampleSource.setLabel(when (canvas.pickerSource) {
+            EyedropperLoupe.Source.PHOTO -> "Photo"
+            EyedropperLoupe.Source.SELECTED -> "Layer"
+            EyedropperLoupe.Source.COMPOSITE -> "Composite"
+        })
+        refreshChrome()
         photo.isEnabled = active && idle && doc?.importedPhoto != null
         photo.mark(doc?.importedPhoto?.visible == true)
         pencil.mark(canvas.tool == TracingView.Tool.PENCIL)
@@ -703,8 +846,48 @@ class MainActivity : Activity() {
     }
 
     private fun toolbar() = LinearLayout(this).apply {
+        isClickable = true
+        setBackgroundColor(0xe8212529.toInt())
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(2), 0, dp(2), 0)
+    }
+
+    private fun LinearLayout.iconButton(glyph: ToolbarIcon.Glyph, description: String, action: () -> Unit): Button {
+        val button = ToolIconButton(glyph, description, action)
+        addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
+        return button
+    }
+
+    private inner class ToolIconButton(glyph: ToolbarIcon.Glyph, description: String, action: () -> Unit) :
+        Button(this@MainActivity, null, android.R.attr.borderlessButtonStyle) {
+        private val normalIcon = ToolbarIcon(glyph, Color.WHITE, dp(23))
+        private val selectedIcon = ToolbarIcon(glyph, 0xfff3b366.toInt(), dp(23))
+        private val disabledIcon = ToolbarIcon(glyph, 0xff6b7278.toInt(), dp(23))
+
+        init {
+            contentDescription = description
+            tooltipText = description
+            setOnClickListener { action() }
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val icon = when {
+                !isEnabled -> disabledIcon
+                isSelected -> selectedIcon
+                else -> normalIcon
+            }
+            val edge = icon.intrinsicWidth
+            val x = (width - edge) / 2
+            val y = (height - edge) / 2
+            icon.setBounds(x, y, x + edge, y + edge)
+            icon.draw(canvas)
+        }
+
+        override fun drawableStateChanged() {
+            super.drawableStateChanged()
+            invalidate()
+        }
     }
 
     private fun LinearLayout.button(label: String, description: String, action: () -> Unit): Button {
@@ -762,12 +945,23 @@ class MainActivity : Activity() {
 
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
-    @SuppressLint("GestureBackNavigation") // Android 13+ uses the callback registered during an edit.
-    @Deprecated("Back handling on Android 12 and earlier.")
-    override fun onBackPressed() {
-        if (Build.VERSION.SDK_INT < 33 && canvas.edit != null) canvas.discardEdit()
-        else super.onBackPressed()
+    private fun handleBack() {
+        when {
+            panel != null -> closePanel()
+            canvas.edit != null -> canvas.discardEdit()
+            immersive -> toggleImmersive()
+            busy -> Unit
+            canvas.document?.canUndo == true -> AlertDialog.Builder(this)
+                .setMessage("Leave TRACERR? The drawing stays in memory only while this editor is open.")
+                .setNegativeButton("Keep drawing", null)
+                .setPositiveButton("Leave") { _, _ -> finish() }.show()
+            else -> finish()
+        }
     }
+
+    @SuppressLint("GestureBackNavigation") // Android 13+ uses the registered platform callback.
+    @Deprecated("Back handling on Android 12 and earlier.")
+    override fun onBackPressed() = handleBack()
 
     override fun onPause() {
         canvas.cancelInteraction()
@@ -775,12 +969,15 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        unregisterEditBack?.invoke()
+        unregisterBack?.invoke()
         io.shutdown()
         super.onDestroy()
     }
 
     companion object {
+        @Suppress("DEPRECATION")
+        private const val EDGE_FLAGS = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         private const val OPEN_PHOTO = 1
         private const val EXPORT_PNG = 2
     }

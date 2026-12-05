@@ -10,6 +10,9 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertArrayEquals
@@ -560,6 +563,61 @@ class TracingTest {
         chord(4)
         assertEquals(1, toggled)
         assertEquals(Rect(0, 0, 60, 40), doc.bounds)
+    }
+
+    @Test
+    fun overlaysAndImmersiveKeepArtworkAtTheSameScreenPoint() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var initial: FloatArray
+            fun point(activity: MainActivity): FloatArray {
+                val view = activity.window.decorView.descendants().filterIsInstance<TracingView>().first()
+                val screen = floatArrayOf(30.5f, 20.5f).also(view::documentToScreen)
+                val position = IntArray(2)
+                view.getLocationOnScreen(position)
+                return floatArrayOf(screen[0] + position[0], screen[1] + position[1])
+            }
+            fun click(activity: MainActivity, description: String) {
+                val target = activity.window.decorView.descendants().first {
+                    it.isShown && (it.contentDescription == description || (it as? android.widget.Button)?.text == description)
+                }
+                assertTrue(target.isEnabled)
+                assertTrue(target.performClick())
+            }
+            scenario.onActivity { activity ->
+                val view = activity.window.decorView.descendants().filterIsInstance<TracingView>().first()
+                view.open(reference(activity))
+                view.onChanged()
+                view.rotateTo(37f)
+                initial = point(activity)
+                click(activity, "Show layers")
+            }
+            scenario.onActivity { activity ->
+                assertArrayEquals(initial, point(activity), .02f)
+                click(activity, "Close")
+                click(activity, "Tracing settings")
+            }
+            scenario.onActivity { activity ->
+                assertArrayEquals(initial, point(activity), .02f)
+                click(activity, "Close")
+                click(activity, "Enter immersive mode")
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                assertArrayEquals(initial, point(activity), .02f)
+                click(activity, "Restore controls")
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                assertArrayEquals(initial, point(activity), .02f)
+            }
+        }
+    }
+
+    private fun View.descendants(): Sequence<View> = sequence {
+        yield(this@descendants)
+        if (this@descendants is ViewGroup) {
+            for (index in 0 until childCount) yieldAll(getChildAt(index).descendants())
+        }
     }
 
     private fun onUi(test: (Context) -> Unit) {

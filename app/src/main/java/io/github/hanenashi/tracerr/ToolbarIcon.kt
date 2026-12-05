@@ -1,0 +1,202 @@
+package io.github.hanenashi.tracerr
+
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
+
+internal class ToolbarIcon(
+    private val glyph: Glyph,
+    private val tint: Int,
+    private val sizePx: Int,
+) : Drawable() {
+    enum class Glyph {
+        OPEN, EXPORT, UNDO, REDO, PHOTO, LAYERS, SETTINGS, PENCIL, ERASER,
+        PICK, FIT, IMMERSIVE, RESTORE,
+    }
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.8f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private var drawableAlpha = 255
+
+    override fun draw(canvas: Canvas) {
+        if (bounds.isEmpty) return
+        paint.color = tint
+        paint.alpha = drawableAlpha
+        canvas.save()
+        canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+        canvas.scale(bounds.width() / 24f, bounds.height() / 24f)
+        drawGlyph(canvas)
+        canvas.restore()
+    }
+
+    private fun drawGlyph(canvas: Canvas) {
+        val p = Path()
+        when (glyph) {
+            Glyph.OPEN -> {
+                p.moveTo(3f, 6f)
+                p.lineTo(10f, 6f)
+                p.lineTo(12f, 8f)
+                p.lineTo(21f, 8f)
+                p.lineTo(19f, 19f)
+                p.lineTo(3f, 19f)
+                p.close()
+                canvas.drawPath(p, paint)
+                canvas.drawLine(3f, 6f, 3f, 19f, paint)
+                canvas.drawLine(3f, 11f, 20f, 11f, paint)
+            }
+            Glyph.EXPORT -> {
+                p.moveTo(12f, 3f)
+                p.lineTo(12f, 15f)
+                p.moveTo(8f, 7f)
+                p.lineTo(12f, 3f)
+                p.lineTo(16f, 7f)
+                p.moveTo(5f, 13f)
+                p.lineTo(5f, 20f)
+                p.lineTo(19f, 20f)
+                p.lineTo(19f, 13f)
+                canvas.drawPath(p, paint)
+            }
+            Glyph.UNDO, Glyph.REDO -> {
+                val reverse = glyph == Glyph.REDO
+                canvas.save()
+                if (reverse) canvas.scale(-1f, 1f, 12f, 12f)
+                p.moveTo(9f, 7f)
+                p.lineTo(4f, 11f)
+                p.lineTo(9f, 15f)
+                p.moveTo(5f, 11f)
+                p.cubicTo(15f, 8f, 20f, 12f, 19f, 19f)
+                canvas.drawPath(p, paint)
+                canvas.restore()
+            }
+            Glyph.PHOTO -> {
+                p.addRoundRect(RectF(3f, 5f, 21f, 19f), 2f, 2f, Path.Direction.CW)
+                canvas.drawPath(p, paint)
+                canvas.drawCircle(12f, 12f, 3.5f, paint)
+                canvas.drawCircle(17f, 8.5f, 1f, paint)
+            }
+            Glyph.LAYERS -> {
+                p.moveTo(12f, 3f)
+                p.lineTo(21f, 8f)
+                p.lineTo(12f, 13f)
+                p.lineTo(3f, 8f)
+                p.close()
+                p.moveTo(3f, 12f)
+                p.lineTo(12f, 17f)
+                p.lineTo(21f, 12f)
+                p.moveTo(3f, 16f)
+                p.lineTo(12f, 21f)
+                p.lineTo(21f, 16f)
+                canvas.drawPath(p, paint)
+            }
+            Glyph.SETTINGS -> {
+                canvas.drawCircle(12f, 12f, 3f, paint)
+                for (i in 0 until 8) {
+                    val a = Math.toRadians((i * 45).toDouble())
+                    val x1 = (12 + 5.5 * kotlin.math.cos(a)).toFloat()
+                    val y1 = (12 + 5.5 * kotlin.math.sin(a)).toFloat()
+                    val x2 = (12 + 8 * kotlin.math.cos(a)).toFloat()
+                    val y2 = (12 + 8 * kotlin.math.sin(a)).toFloat()
+                    canvas.drawLine(x1, y1, x2, y2, paint)
+                }
+            }
+            Glyph.PENCIL -> {
+                p.moveTo(4f, 19f)
+                p.lineTo(5.5f, 14.5f)
+                p.lineTo(16.5f, 3.5f)
+                p.lineTo(20.5f, 7.5f)
+                p.lineTo(9.5f, 18.5f)
+                p.close()
+                p.moveTo(15f, 5f)
+                p.lineTo(19f, 9f)
+                canvas.drawPath(p, paint)
+            }
+            Glyph.ERASER -> {
+                p.moveTo(5f, 16f)
+                p.lineTo(13f, 5f)
+                p.lineTo(20f, 10f)
+                p.lineTo(12f, 19f)
+                p.lineTo(5f, 19f)
+                p.close()
+                p.moveTo(10f, 13f)
+                p.lineTo(15f, 17f)
+                canvas.drawPath(p, paint)
+            }
+            Glyph.PICK -> {
+                p.moveTo(4f, 20f)
+                p.lineTo(5f, 15.5f)
+                p.lineTo(13.5f, 7f)
+                p.lineTo(12f, 5.5f)
+                p.lineTo(14f, 3.5f)
+                p.lineTo(20.5f, 10f)
+                p.lineTo(18.5f, 12f)
+                p.lineTo(17f, 10.5f)
+                p.lineTo(8.5f, 19f)
+                p.close()
+                p.moveTo(13.5f, 7f)
+                p.lineTo(17f, 10.5f)
+                canvas.drawPath(p, paint)
+            }
+            Glyph.FIT -> {
+                p.moveTo(9f, 3f)
+                p.lineTo(3f, 3f)
+                p.lineTo(3f, 9f)
+                p.moveTo(15f, 3f)
+                p.lineTo(21f, 3f)
+                p.lineTo(21f, 9f)
+                p.moveTo(3f, 15f)
+                p.lineTo(3f, 21f)
+                p.lineTo(9f, 21f)
+                p.moveTo(21f, 15f)
+                p.lineTo(21f, 21f)
+                p.lineTo(15f, 21f)
+                canvas.drawPath(p, paint)
+            }
+            Glyph.IMMERSIVE -> {
+                p.moveTo(4f, 8f)
+                p.lineTo(4f, 4f)
+                p.lineTo(8f, 4f)
+                p.moveTo(16f, 4f)
+                p.lineTo(20f, 4f)
+                p.lineTo(20f, 8f)
+                p.moveTo(20f, 16f)
+                p.lineTo(20f, 20f)
+                p.lineTo(16f, 20f)
+                p.moveTo(8f, 20f)
+                p.lineTo(4f, 20f)
+                p.lineTo(4f, 16f)
+                canvas.drawPath(p, paint)
+            }
+            Glyph.RESTORE -> {
+                p.moveTo(5f, 9f)
+                p.lineTo(5f, 4f)
+                p.lineTo(10f, 4f)
+                p.moveTo(5f, 4f)
+                p.cubicTo(8f, 12f, 17f, 8f, 19f, 14f)
+                p.cubicTo(21f, 20f, 12f, 22f, 7f, 18f)
+                canvas.drawPath(p, paint)
+            }
+        }
+    }
+
+    override fun getAlpha(): Int = drawableAlpha
+    override fun setAlpha(alpha: Int) {
+        if (drawableAlpha == alpha) return
+        drawableAlpha = alpha
+        invalidateSelf()
+    }
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    override fun getIntrinsicWidth(): Int = sizePx
+    override fun getIntrinsicHeight(): Int = sizePx
+}
