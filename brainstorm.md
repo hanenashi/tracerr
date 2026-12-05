@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
 Updated: 2026-12-05
-Status: M1 and M2 are implemented; v0.2.0-rc.1 is the current documented baseline. This brief records the agreed post-M2 refinement backlog B22–B32. The owner will explicitly authorize the next implementation pass. Persistence (M3) remains a separate milestone.
+Status: M1, M2 and the B22–B31 refinement pass are implemented in v0.2.0-rc.2, installed on the owner's Pixel. Hands-on feedback now defines M3: straightforward project persistence first (B33–B35), followed by targeted GUI fixes/refinements (B36–B39). The owner will explicitly authorize implementation. No elaborate autosave/recovery system or movable toolbox is requested.
 
 ## 1. Purpose
 
@@ -24,7 +24,7 @@ Before implementing M1, inspect the PSD's actual dimensions, layer structure, op
 
 PSD support in TRACERR itself is **not** a requirement. These are development/reference assets, not mandatory bundled app resources. Preserve the originals unchanged. The aim is to enable the same manual drawing process on Android, not to reproduce the supplied drawings automatically.
 
-## 2. Core requirements
+## 2. Implemented requirements
 
 - Native Android, touch-first, usable in portrait and landscape.
 - Import a photograph as an ordinary raster layer, locked by default (configurable). No dedicated reference-layer class in M2.
@@ -51,7 +51,7 @@ The base photograph is an ordinary raster layer, not a separate kind of layer. T
 - Add, select, name/rename, delete and clear drawing layers.
 - Show/hide each layer, adjust its normal compositing opacity, and move it up/down in the stack.
 - Individual lock/unlock. A locked layer cannot be drawn on, erased, cleared, transformed or deleted without unlocking. Locking does not prevent selection, colour sampling, visibility changes, opacity changes or reordering.
-- Clearly distinguish active layer, locked state and hidden state in a compact collapsible layer drawer. Thumbnails, names, eye and lock icons, opacity and simple ordering controls. Avoid groups, masks, blend modes and other general-purpose painting features. Normal Merge Down is confirmed for the next refinement pass (B24); see section 9b.
+- Clearly distinguish active layer, locked state and hidden state in a compact collapsible layer drawer. Thumbnails, names, eye and lock icons, opacity and simple ordering controls. Avoid groups, masks, blend modes and other general-purpose painting features. Normal Merge Down is implemented (B24); retain its lock, visibility and PNG inclusion safeguards. See section 9b.
 
 ### Configurable import defaults
 
@@ -79,7 +79,7 @@ The document is a raster grid, not a collection of vector strokes. Pencil size i
 - Nearest-neighbour viewport rendering, including high zoom. Fractional zoom and arbitrary rotation can produce display aliasing, but never change stored pixels.
 - Pan, zoom and viewport rotation are non-destructive view transformations.
 - Layer movement and resizing are separate editing operations. M2 stores placement metadata and prepares an editable document-grid raster on a subsequent stroke into a transformed layer, using nearest-neighbour sampling on the same undo step. Preserve source pixels during previews and avoid cumulative resampling degradation.
-- Canvas cropping must not resample pixels. Canvas extent changes should be explicit and undoable; define handling of clipped content before implementation. M2 retains out-of-canvas content and supports expanding bounds; preserve this behavior.
+- Canvas cropping must not resample pixels. Canvas extent changes should be explicit and undoable; define handling of clipped content before implementation. M2 retains out-of-canvas content and supports expanding bounds during the live editing session; preserve this behavior in memory. M3 project files deliberately store only the current canvas extents, so reopening does not recover pixels outside the saved crop.
 - Export the document in its original coordinate orientation, regardless of viewport rotation or zoom. Preserve exact canvas dimensions; no screen captures or downscaling.
 - PNG compression is lossless. Compositing layers with opacity can create intermediate alpha values; reducing layer dimensions cannot preserve every source pixel. Preserve original layer data where possible and never claim otherwise.
 
@@ -98,7 +98,7 @@ The most important part of the app is how the virtual tracing paper feels on a p
 - Long-press indicator (proposed): choose 0, 90, 180 or 270 degrees.
 - Optional rotation lock, so pinch-zoom and pan do not rotate the view.
 - Fit & Reset: centre document, fit it to the available viewport and restore 0 degrees.
-- Two-finger tap undo, three-finger tap redo and four-finger tap interface toggle are agreed next-pass shortcuts (B25/B29). Preserve stroke cancellation and navigation; see section 9b for gesture arbitration. Retain visible undo/redo controls in Normal mode.
+- Two-finger tap undo, three-finger tap redo and four-finger tap interface toggle are implemented shortcuts (B25/B29). Preserve stroke cancellation and navigation; see section 9b for gesture arbitration. Retain visible undo/redo controls in Normal mode.
 - Long-press temporary eyedropper is a proposed shortcut; avoid conflicts with ordinary drawing.
 - Navigation does not enter drawing undo history.
 - Handle single-to-multitouch transitions without an accidental line, stray dot, or jump when one finger lifts. Define how to commit/cancel an in-flight stroke and test it.
@@ -158,29 +158,46 @@ Maximise canvas space. Avoid permanent sidebars, especially on a phone. Proposed
 - Background checkerboard for transparency; optional white preview.
 - Landscape-friendly layout and reachable touch targets.
 
-The post-M2 agreed GUI direction is icon-based, canvas-first Normal and Immersive modes, context-sensitive controls and overlay panels, with direct drag adjustment of brush size. See B26–B32 in section 9b. A floating toolbox is deferred. Prioritise actual use on a phone over a polished but cumbersome UI.
+The implemented rc.2 GUI has icon-based Normal and Immersive modes, a fixed full-window canvas, overlay panels and direct drag adjustment of brush size. Refine Normal mode to use rounded top and bottom floating capsule toolbars (B38), with a dedicated document-level canvas tools menu (B39). No third workspace mode or movable/customizable toolbox. See sections 9b–9c. Prioritise actual use on a phone over a polished but cumbersome UI.
 
-## 7. Project storage and export
+## 7. Project storage and export — simplified M3 design (agreed)
 
-Proposed portable project format: a .tracerr ZIP archive containing ordinary PNG layers plus JSON metadata.
+The owner wants conventional Save/Open, not a complete editing archive. This supersedes the earlier autosave, source-asset preservation and crash-recovery proposals. Prioritize this before further UI tweaks.
+
+Use a portable `.tracerr` file, internally a ZIP containing JSON and individual lossless PNG layers:
 
     portrait.tracerr
       project.json
-      sources/ (optional preserved original import assets)
       layers/
         001.png
         002.png
         003.png
-      preview.png (optional)
 
-JSON should include a schema version, document dimensions, layer IDs/names, ordering, opacity, visibility, offsets/transforms, lock state and independent export inclusion metadata. Do not require a special reference-layer role in the M2 model. Save source assets and raster layers losslessly where applicable. Internal autosave may use a working directory instead of rewriting the whole ZIP every stroke. Use atomic saves, recovery from interruptions and Android's system document picker for import/export.
+### What to save
 
-Export options:
-1. Transparent PNG, visible layers marked Include in PNG, with the base photo excluded by default (implemented in M2).
-2. White background PNG.
-3. ZIP of individual transparent PNG layers for Photoshop or other editors, preferably aligned to document coordinates or accompanied by offset metadata.
+- Schema version, current canvas dimensions, layer identities/names/order, opacity, visibility, lock state, independent Include in PNG flags, active layer and the base-photo shortcut/sampling identity where present.
+- Each layer's actual raster content within the current document bounds, including hidden and PNG-excluded layers. "Only what is visible on canvas" means the current canvas rectangle, NOT only layers currently enabled for display. Do not flatten the stack, bake display opacity into the saved source colors, or omit the hidden base photograph.
+- Bake current committed layer placements/transforms onto the saved document grid with the existing nearest-neighbour rendering rules; clip to the current canvas. Use the existing pixel mapping and preserve the current appearance and per-layer transparency. Store document-aligned layer pixels or losslessly equivalent bounded PNGs plus offsets; no need for full-size transparent allocations for every sparse layer. Normalize coordinates consistently and adjust viewport metadata as necessary.
+- Lightweight workspace state: viewport zoom, rotation and position, active layer/tool, current drawing color. Restore a safe view if screen dimensions have changed. Retain existing brush-size and app preferences.
+- Preserve source-layer sampling behavior as far as possible within the saved raster grid. Baking transformed photo layers may change their original source sampling resolution; do not claim source preservation beyond the saved snapshot.
 
-No forced background or reference inclusion. Preserve source document resolution. Editable layer pixels are separate from flattened export; export does not modify the project.
+Do NOT save undo/redo history, older versions, original full-resolution uncropped photos, off-canvas retained pixels, pre-transform source copies, temporary previews, gesture state or extra recovery archives. Live editing can keep its existing undo and reversible crop behavior; saving should not destructively rewrite the in-memory document or clear live history. Reopened projects begin a fresh undo/redo history and cannot recover content outside the saved canvas.
+
+### Save/open behavior
+
+- First Save: Android system document picker to choose filename/destination; associate the resulting document URI with the project.
+- Subsequent Save: silently overwrite the same project file, without repeating filename/confirmation prompts. Save As creates a new project file.
+- Open accepts a supported photo (new unsaved project) or a .tracerr file (restore editable layer stack and workspace; do not treat it as a photo).
+- When quitting or replacing a dirty document, offer Save / Don't save / Cancel. Successful save permits the intended action; cancelled or failed save does not discard the current document. Clean documents need no redundant prompt. Track unsaved changes from actual document edits; temporary previews and ordinary navigation need not mark the artwork dirty. Android Back first dismisses overlays/edit previews or restores immersive controls as before.
+- Use Android's Storage Access Framework and retain URI permission where applicable. Prepare the complete replacement before overwriting the existing document; use atomic replacement when the provider supports it, otherwise use its supported overwrite flow and report failures. No elaborate recovery infrastructure.
+- Validate basic ZIP/JSON structure, schema, dimensions, required layers and allocation limits before replacing the open document. Reject malformed or oversized projects safely. Keep I/O responsive and prevent contradictory edits while saving/loading. Show useful failure messages, never claim success on a failed write.
+
+### Export remains separate
+
+1. Transparent PNG: visible layers marked Include in PNG, current document dimensions/orientation, base photo excluded by default. This already works in M2; preserve it.
+2. White background PNG and separate-layer ZIP export are optional future conveniences, not part of the next pass.
+
+Project Save is editable persistence, not flattened PNG export. Neither saving nor exporting should alter the artwork. No continuous autosave, project gallery, recent-files manager, database, versioning, cloud or elaborate crash-recovery system in M3.
 
 ## 8. Suggested technical direction (CLI may refine)
 
@@ -211,13 +228,13 @@ No forced background or reference inclusion. Preserve source document resolution
 
 Confirmed direction: unified ordinary raster layers with individual locking, configurable base photo import defaults, multiple layers, visibility, opacity, names, selection, add/delete/clear and ordering; layer move/resize/rotation and canvas crop; pre-commit offset footprint preview and live eyedropper loupe. Keep normal compositing only. See sections 3 and 5 for agreed requirements versus open UX proposals. Implemented in v0.2.0-rc.1; see development.md for the actual implementation, tests and handset feedback. Preserve existing behavior.
 
-### M2 refinement pass — editing ergonomics and canvas-first GUI
+### M2 refinement pass — editing ergonomics and canvas-first GUI (implemented)
 
-B22–B31 below are agreed next-pass scope, B32 is deferred. Do not automatically advance to project persistence or unrelated features. The owner must explicitly authorize implementation.
+B22–B31 implemented in v0.2.0-rc.2, with 15 passing emulator instrumentation tests reported in development.md. Real-phone feedback motivates B36–B39. B32 as a separate movable toolbox remains deferred, superseded for current purposes by the fixed floating capsules in B38.
 
-### M3 — persistence and workflow polish
+### M3 — simple persistence, then targeted GUI fixes
 
-Portable project format, reliable autosave/reopen, crash recovery, additional export options, recent colours and UI refinements. Move basic persistence earlier if needed to avoid losing substantial test drawings.
+Next authorized pass: implement B33–B35 (manual save/load, workspace restore and empty-canvas Open) first. Verify saving and reopening before proceeding to B36–B39 (lock glyphs, clipped settings overlay, floating capsule bars, direct access to canvas tools). No continuous autosave, recovery browser, full-history persistence or other deferred features. See sections 7 and 9c.
 
 ### Acceptance checks for M1 (retain as regression checks)
 
@@ -247,21 +264,21 @@ Portable project format, reliable autosave/reopen, crash recovery, additional ex
 
 Retain M1 and M2 pixel-integrity and gesture regression checks. Verify that preview-only actions create no marks, the picker loupe and actual sample agree at different zoom/rotation/offset settings, lock prevents all destructive layer edits but permits sampling and opacity/visibility/reordering, layer stacking and alpha compositing work, crop/export dimensions match, and transforms/crop are undoable. Verify import defaults and the agreed photo-exclusion workflow. Report physical-device checks separately from emulator tests.
 
-## 9b. Agreed post-M2 refinement backlog (2026-12-05)
+## 9b. Historical post-M2 refinement backlog (implemented in rc.2, 2026-12-05)
 
 | ID | Feature | Scope |
 | --- | --- | --- |
-| B22 | Eight directional crop handles | Core |
-| B23 | Exact pixel resizing, free or proportional | Core |
-| B24 | Normal Merge Down | Core |
-| B25 | Two-finger undo, three-finger redo | Core |
-| B26 | Icons instead of toolbar text | Core |
-| B27 | Live pixel-perfect pencil/eraser size preview | Core |
-| B28 | Immersive fullscreen drawing mode | Core |
-| B29 | Four-finger interface toggle | Core |
-| B30 | Context-sensitive controls and overlay panels | Core |
+| B22 | Eight directional crop handles | Implemented |
+| B23 | Exact pixel resizing, free or proportional | Implemented |
+| B24 | Normal Merge Down | Implemented |
+| B25 | Two-finger undo, three-finger redo | Implemented |
+| B26 | Icons instead of toolbar text | Implemented |
+| B27 | Live pixel-perfect pencil/eraser size preview | Implemented |
+| B28 | Immersive fullscreen drawing mode | Implemented |
+| B29 | Four-finger interface toggle | Implemented |
+| B30 | Context-sensitive controls and overlay panels | Implemented |
 | B31 | Direct drag adjustment of brush diameter | Core |
-| B32 | Compact floating toolbox | Deferred |
+| B32 | Compact floating toolbox | Deferred; fixed capsules now B38 |
 
 ### B22 — Crop handles
 
@@ -271,7 +288,7 @@ Replace cumbersome crop controls with eight draggable anchors on the crop rectan
 - Dragging inside the rectangle moves it without changing dimensions; dragging outside navigates the viewport. Keep two-finger navigation available without changing the crop.
 - Anchors and generous invisible touch targets stay usable in screen space regardless of zoom. Use the inverse viewport transform so the constraints refer to document axes, even on a rotated canvas.
 - Display resulting integer pixel dimensions while dragging. Dim the excluded area. Prevent invalid/zero-sized bounds and accidental strokes.
-- Apply/cancel explicitly; one undo step on apply. Cropping changes document bounds only, not resolution or stored layer pixels. Preserve M2's retained out-of-canvas pixels and Bounds recovery.
+- Apply/cancel explicitly; one undo step on apply. Cropping changes document bounds only, not resolution or stored layer pixels. Preserve M2's retained out-of-canvas pixels and Bounds recovery within the live session; saved M3 snapshots omit out-of-canvas pixels.
 
 ### B23 — Exact resulting pixel dimensions / resize
 
@@ -308,7 +325,7 @@ Use established mobile drawing app patterns for inspiration, not a general custo
 - Immersive mode: hide toolbars and Android system bars for maximum drawing space; leave a small discoverable restore control in addition to the four-finger toggle. Respect Android insets and system navigation. Make exit from immersive reliable.
 - Context-sensitive controls: show size/colour for pencil and eraser as appropriate, sampling source for picker, crop dimensions/apply/cancel for crop, placement/scale/rotation for transform, and a dismissible layer overlay for layers. Hide unrelated controls. Keep the interface simple and consistent in portrait and landscape.
 - **Opening, closing or hiding controls must not unexpectedly shift, resize, refit or reposition the artwork.** Preserve the viewport transform and screen-space anchor across panels, toolbar visibility and immersive transitions; only explicit navigation/Fit should change the view. Prevent panel touches from reaching drawing tools.
-- B32 compact floating toolbox is deferred. Implement Normal and Immersive only; no elaborate draggable/customizable workspace.
+- B32 compact movable toolbox is deferred. Keep Normal and Immersive only; Normal gains fixed rounded capsule overlays in B38. No elaborate draggable/customizable workspace.
 
 ### B27/B31 — Live brush diameter and direct adjustment
 
@@ -330,9 +347,78 @@ Retain all nine M2 instrumentation tests and earlier pixel-integrity checks. Add
 - Opening/closing layer/settings panels and entering/exiting immersive keeps a known document point at the same screen location wherever possible; no accidental drawing. Confirm icon accessibility and restoration in portrait/landscape.
 - Run build, lint, relevant automated tests and emulator smoke checks; report real-phone ergonomics and memory checks separately. Do not claim handset testing that has not happened.
 
+## 9c. M3 and rc.2 handset feedback — next pass (2026-12-05)
+
+| ID | Feature | Priority |
+| --- | --- | --- |
+| B33 | Simple editable project save/load, overwrite, Save As, unsaved warning | First |
+| B34 | Restore lightweight workspace state | First |
+| B35 | Tap empty canvas to open photo/project | First |
+| B36 | Clearly different locked/unlocked glyphs | GUI fix |
+| B37 | Settings/panels constrained to viewport with scrolling | GUI bug |
+| B38 | Fixed floating rounded capsule toolbars, top and bottom | GUI refinement |
+| B39 | Dedicated canvas tools icon/menu | GUI refinement |
+
+### B33–B35 — Persistence and empty canvas
+
+Implement section 7 before the other refinements. The owner explicitly prefers a lightweight current-canvas snapshot rather than preserving original uncropped assets or history.
+
+When no document is loaded, the entire empty canvas is an Open target: one normal tap launches the Android picker for photos and .tracerr projects. Show a subtle centered folder glyph and "Tap to open" hint. Cancel returns to the empty canvas. Do not launch repeatedly from a single touch sequence or intercept existing toolbar/overlay controls. Once a document is loaded, restore normal drawing and navigation. No new welcome/gallery screen.
+
+Make Open, Save, Save As and PNG Export easily discoverable without overcrowding the top toolbar; a conventional file menu is acceptable. Save first; then continue GUI refinements. Preserve project data and current editing behavior across those refinements.
+
+### B36 — Distinguishable lock and unlock glyphs
+
+Handset observation: the current lock/unlock glyphs differ by too little at toolbar size. Use strongly different silhouettes, not a one-pixel shackle shift.
+
+- Locked: closed shackle, solid body, existing amber accent.
+- Unlocked: visibly swung-open/angled shackle (or similarly unambiguous opening), outline body, neutral color.
+- Both states must be identifiable without color, at the actual small on-device size. Retain touch-target size, accessible labels and current lock rules. No change to export eligibility.
+
+### B37 — Overlay viewport clipping (bug)
+
+On the owner's Pixel, Settings extends below the usable viewport and cuts off new-photo defaults. Constrain overlays to the available safe screen area, including Android system bars/cutouts.
+
+- Settings header and Close button remain visible; settings body scrolls vertically when needed.
+- Adapt maximum height and width to portrait, landscape, immersive and keyboard/inset changes. Apply the same safe-bounds principle to Layers, menus and other expandable overlays. Ensure every control is reachable.
+- Consume panel/scroll touches so they do not draw on or move the artwork. Opening/closing panels must not reposition the canvas.
+- Preserve Android Back dismissal behavior. Verify actual handset-sized portrait and landscape layouts, not just unconstrained emulator dimensions.
+
+### B38 — Floating capsule toolbars
+
+The current edge-to-edge canvas already extends behind the top bar under the camera/status stripe. The owner likes this direction and wants both upper and lower toolbars to become rounded floating capsules.
+
+- Fixed, horizontally centered upper/lower toolbars with small side margins, fully rounded ends, nearly opaque charcoal background, existing monochrome glyphs and amber active-tool accent.
+- Canvas extends under and around the capsules. No unexpected refit, pan, zoom or rotation when controls change. Keep control surfaces legible on light and dark artwork and keep system status/navigation indicators readable.
+- Respect safe insets/camera cutout, portrait and landscape. Do not shrink touch targets merely to fit more icons; group less-frequent file/document actions into menus as needed.
+- Continue Normal (now floating capsules) and Immersive (hidden toolbars, reliable restore) only. Four-finger toggle and existing shortcuts remain. No draggable/customizable palette or third Compact mode.
+
+### B39 — Direct access to canvas operations
+
+Add a conventional crop/canvas-tools glyph to the upper document toolbar. Tapping it opens a compact accessible menu with:
+
+- Crop canvas — existing draggable crop UI.
+- Resize image — existing free/width-driven/height-driven document pixel resize.
+- Canvas bounds — exact bounds/recover clipped content still available in the current session.
+
+Keep individual layer transformations in Layers. Do not duplicate the implementations, add redundant permanent buttons for all three actions or bury document operations in layer management. Popup must fit the available screen and not move the artwork or pass touches to it. Saved/reopened projects cannot recover previously discarded outside-canvas content.
+
+### M3 acceptance and regression checks
+
+Retain all 15 rc.2 instrumentation tests and relevant M1/M2 behavior. Add focused checks for:
+
+- First Save, same-file silent overwrite, Save As and reopening through the Android document picker; reopen both a photo and an editable .tracerr file. Verify the correct project URI is used and PNG export remains independent.
+- Round trip current canvas bounds and pixel content (including transparency, clipped/transformed layers), layer order/names/opacity/visibility/locks/PNG inclusion, hidden base-photo identity, active layer/tool/color and workspace. Compare rendered canvas and PNG exports before/after save/reopen, with raster precision accounted for. Confirm no off-canvas pixels, source backups or old history are serialized. Live save does not discard current in-memory history. Reopen begins clean history.
+- Save/Don't save/Cancel when replacing or exiting a dirty document, failed or cancelled save/open retains existing artwork, malformed/oversized project handling and memory limits.
+- Empty-canvas tap opens once; cancellation remains empty; document-loaded touches still draw normally.
+- Lock glyphs visibly differ at real toolbar size without relying on color.
+- Settings and Layers remain within safe viewport and all controls are reachable by scroll in both orientations. No touches leak to the artwork; header Close and Back work.
+- Top/bottom floating capsules and canvas-tools popup respect insets, maintain useful touch targets and preserve a known canvas point's screen position when toggled. Crop/resize/bounds route to the existing operations.
+- Run build, lint, relevant automated tests and emulator smoke checks; clearly distinguish actual device tests from pending handset checks. Publish a tested APK only when the next pass is authorized.
+
 ## 10. CLI handoff
 
-Read this file, AGENTS.md and development.md before planning implementation. M2 v0.2.0-rc.1 is the working baseline; do not restart it. Implement B22–B31 only when authorized; retain the existing project-local agent configuration and defer B32 and M3. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. M2 v0.2.0-rc.2 is the working baseline; do not restart it. When authorized, implement B33–B35 first, then B36–B39. Retain the existing project-local agent configuration. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 
