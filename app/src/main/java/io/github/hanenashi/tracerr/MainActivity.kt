@@ -87,7 +87,9 @@ class MainActivity : Activity() {
         ).apply {
             setBackgroundColor(0xff121416.toInt())
             previewOffset = preferences.getBoolean("previewOffset", true)
-            pickerOffset = preferences.getInt("pickerOffset", 0)
+            offset = preferences.getInt("drawingOffset", 0).coerceIn(0, 96)
+            offsetDirection = TracingView.OffsetDirection.entries.getOrElse(preferences.getInt("drawingDirection", 0)) { TracingView.OffsetDirection.ABOVE }
+            pickerOffset = preferences.getInt("pickerOffset", 0).coerceIn(0, 96)
             pickerOffsetDirection = TracingView.OffsetDirection.entries.getOrElse(preferences.getInt("pickerDirection", 0)) { TracingView.OffsetDirection.ABOVE }
             pickerSize = preferences.getInt("pickerSize", 1).takeIf { it in listOf(1, 3, 5) } ?: 1
             historyTaps = preferences.getBoolean("historyTaps", true)
@@ -653,7 +655,7 @@ class MainActivity : Activity() {
         for (source in EyedropperLoupe.Source.entries) {
             content.addView(Button(this).apply {
                 text = source.label
-                isSelected = canvas.pickerSource == source
+                mark(canvas.pickerSource == source)
                 setOnClickListener {
                     canvas.pickerSource = source
                     selectTool(TracingView.Tool.EYEDROPPER)
@@ -667,7 +669,7 @@ class MainActivity : Activity() {
                 canvas.pickerSize = pixels
                 preferences.edit().putInt("pickerSize", pixels).apply()
                 closePanel()
-                refresh()
+                selectTool(TracingView.Tool.EYEDROPPER)
             }.mark(canvas.pickerSize == pixels)
         }
         content.addView(row)
@@ -678,6 +680,7 @@ class MainActivity : Activity() {
         val content = dialogContent()
         content.slider("Finger offset", "dp", 0, 96, canvas.offset) {
             canvas.offset = it
+            preferences.edit().putInt("drawingOffset", it).apply()
         }
         content.toggle("Preview offset strokes", canvas.previewOffset) {
             canvas.previewOffset = it
@@ -700,6 +703,7 @@ class MainActivity : Activity() {
                 AlertDialog.Builder(this@MainActivity).setTitle("Offset direction")
                     .setSingleChoiceItems(directions.map { it.label() }.toTypedArray(), canvas.offsetDirection.ordinal) { dialog, which ->
                         canvas.offsetDirection = directions[which]
+                        preferences.edit().putInt("drawingDirection", which).apply()
                         update()
                         dialog.dismiss()
                     }.show()

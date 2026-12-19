@@ -553,11 +553,47 @@ class TracingTest {
             val reopened = ColourPanel(context, prefs, Color.WHITE) { selections.add(it) }
             reopened.descendants().first { it.contentDescription?.startsWith("Preset 1 ") == true }.performClick()
             assertEquals(listOf(Color.rgb(18, 171, 52), Color.rgb(18, 171, 52)), selections)
-            hex.setText("bad")
-            apply.performClick()
-            assertEquals(2, selections.size)
+            for (invalid in listOf("bad", "+12345", "-00000", "#ABCDEF0")) {
+                // The length filter truncates the final example, so test it without the filter.
+                hex.filters = emptyArray()
+                hex.setText(invalid)
+                apply.performClick()
+                assertTrue(first.performLongClick())
+                assertEquals(2, selections.size)
+                assertEquals(Color.rgb(18, 171, 52), prefs.getInt("colourPreset0", 0))
+            }
         } finally {
             prefs.edit().clear().commit()
+        }
+    }
+
+    @Test
+    fun drawingAndPickerOffsetsPersistIndependentlyAcrossActivityRestart() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("tracing", Context.MODE_PRIVATE)
+        val oldDrawing = prefs.getInt("drawingOffset", 0)
+        val oldPicker = prefs.getInt("pickerOffset", 0)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val decor = activity.window.decorView
+                    decor.descendants().first { it.contentDescription == "Tracing settings" }.performClick()
+                    decor.descendants().filterIsInstance<android.widget.SeekBar>()
+                        .first { it.contentDescription == "Finger offset" }.progress = 31
+                    decor.descendants().filterIsInstance<android.widget.SeekBar>()
+                        .first { it.contentDescription == "Eyedropper offset" }.progress = 67
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    val view = activity.window.decorView.descendants().filterIsInstance<TracingView>().first()
+                    assertEquals(31, view.offset)
+                    assertEquals(67, view.pickerOffset)
+                    assertEquals(31, prefs.getInt("drawingOffset", 0))
+                    assertEquals(67, prefs.getInt("pickerOffset", 0))
+                }
+            }
+        } finally {
+            prefs.edit().putInt("drawingOffset", oldDrawing).putInt("pickerOffset", oldPicker).commit()
         }
     }
 

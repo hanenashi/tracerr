@@ -46,9 +46,13 @@ internal class ColourPanel(
                 updateSlot()
                 slot.setOnClickListener { onChoose(prefs.getInt("colourPreset$index", presets[index])) }
                 slot.setOnLongClickListener {
-                    if (validHex() == null) return@setOnLongClickListener false
-                    prefs.edit().putInt("colourPreset$index", chosen).apply()
-                    updateSlot()
+                    val value = validHex()
+                    if (value == null) {
+                        hex.error = "Enter six RGB hex digits"
+                    } else {
+                        prefs.edit().putInt("colourPreset$index", value).apply()
+                        updateSlot()
+                    }
                     true
                 }
                 row.addView(slot, LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
@@ -113,7 +117,7 @@ internal class ColourPanel(
 
     private fun validHex(): Int? {
         val value = hex.text.toString().removePrefix("#")
-        if (value.length != 6) return null
+        if (value.length != 6 || value.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
         return value.toIntOrNull(16)?.takeIf { it in 0..0xffffff }?.or(Color.BLACK)
     }
 
