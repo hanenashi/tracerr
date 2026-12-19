@@ -71,14 +71,24 @@ internal object ProjectFile {
 
     fun write(file: File, doc: DrawingDocument, state: ProjectWorkspace) {
         if (doc.layers.size > MAX_LAYERS) throw IOException("Too many layers to save.")
+        checkDimensions(doc.width, doc.height)
+        // Validate the baked layer sizes before allocating or touching the destination.
+        var bytes = 4L * doc.width * doc.height
+        val extents = doc.layers.map { layer ->
+            val extent = layer.placement.extent(layer.raster.width, layer.raster.height)
+            if (layer.raster.content == null || !extent.intersect(doc.bounds)) return@map null
+            bytes += 4L * extent.width() * extent.height()
+            checkMemory(bytes)
+            extent
+        }
         val metadata = JSONArray()
         ZipOutputStream(file.outputStream().buffered()).use { zip ->
             for ((index, layer) in doc.layers.withIndex()) {
                 val record = JSONObject().put("name", layer.name).put("opacity", layer.opacity)
                     .put("visible", layer.visible).put("locked", layer.locked)
                     .put("includeInPng", layer.exportIncluded)
-                val extent = layer.placement.extent(layer.raster.width, layer.raster.height)
-                if (layer.raster.content != null && extent.intersect(doc.bounds)) {
+                val extent = extents[index]
+                if (extent != null) {
                     // Render only this layer at full source opacity, preserving its editable metadata.
                     val bitmap = Bitmap.createBitmap(extent.width(), extent.height(), Bitmap.Config.ARGB_8888)
                     bitmap.density = Bitmap.DENSITY_NONE
@@ -114,6 +124,7 @@ internal object ProjectFile {
     }
 
     fun read(file: File): OpenProject {
+        val decoded = ArrayList<Bitmap>()
         try {
             return ZipFile(file).use { zip ->
                 if (zip.size() > MAX_LAYERS + 1) invalid()
@@ -125,8 +136,7 @@ internal object ProjectFile {
                 if (root.getInt("schema") != SCHEMA) throw IOException("Unsupported TRACERR project version.")
                 val width = root.getInt("width")
                 val height = root.getInt("height")
-                val budget = Runtime.getRuntime().maxMemory() / 8
-                if (width !in 1..8192 || height !in 1..8192 || width.toLong() * height > budget) invalid()
+                checkDimensions(width, height)
                 val records = root.getJSONArray("layers")
                 if (records.length() > MAX_LAYERS) invalid()
                 val selected = root.getInt("selected")
@@ -150,7 +160,7 @@ internal object ProjectFile {
                         val h = item.getInt("height")
                         if (x !in 0 until width || y !in 0 until height || w !in 1..(width - x) || h !in 1..(height - y)) invalid()
                         bytes += 4L * w * h
-                        if (bytes > Runtime.getRuntime().maxMemory() * 4 / 5) invalid()
+                        checkMemory(bytes)
                         val entry = zip.getEntry(path) ?: invalid()
                         if (entry.size !in 1..(4L * w * h + 1024 * 1024)) invalid()
                         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -162,6 +172,7 @@ internal object ProjectFile {
                                 inMutable = true
                             })
                         } ?: invalid()
+                        decoded.add(bitmap)
                         bitmap.density = Bitmap.DENSITY_NONE
                         placement = LayerPlacement(x.toFloat(), y.toFloat())
                         RasterLayer(w, h, bitmap)
@@ -174,10 +185,13 @@ internal object ProjectFile {
                 val w = root.getJSONObject("workspace")
                 val state = ProjectWorkspace(w.getDouble("zoom").toFloat(), w.getDouble("angle").toFloat(),
                     w.getDouble("centerX").toFloat(), w.getDouble("centerY").toFloat(), w.getString("tool"), w.getInt("color"))
-                OpenProject(DrawingDocument.restore(width, height, layers, selected, photo), state)
+                OpenProject(DrawingDocument.restore(width, height, layers, selected, photo), state).also { decoded.clear() }
             }
         } catch (error: org.json.JSONException) {
             throw IOException("Invalid TRACERR project.", error)
+        } finally {
+            // A malformed later layer must not retain allocations from earlier layers.
+            decoded.forEach { it.recycle() }
         }
     }
 
@@ -191,6 +205,18 @@ internal object ProjectFile {
             output.write(buffer, 0, count)
         }
         return output.toByteArray()
+    }
+
+    private fun checkDimensions(width: Int, height: Int) {
+        if (width !in 1..8192 || height !in 1..8192 ||
+            width.toLong() * height > Runtime.getRuntime().maxMemory() / 8
+        ) invalid()
+    }
+
+    private fun checkMemory(bytes: Long) {
+        if (bytes > Runtime.getRuntime().maxMemory() * 4 / 5) {
+            throw IOException("The editable layer snapshot exceeds the project memory limit.")
+        }
     }
 
     private fun invalid(): Nothing = throw IOException("Invalid or oversized TRACERR project.")

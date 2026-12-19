@@ -77,6 +77,85 @@ class TracingTest {
     }
 
     @Test
+    fun projectBakePreservesTransformedLayerAppearanceWithinCrop() = onUi { context ->
+        val doc = reference(context)
+        val drawing = checkNotNull(doc.selected)
+        val photo = checkNotNull(doc.importedPhoto)
+        assertTrue(doc.beginStroke(18, 14, 5, Color.RED))
+        doc.finishStroke(true)
+        assertTrue(doc.transform(drawing, LayerPlacement(5f, -2f, 1.4f, 37f)))
+        doc.setOpacity(drawing, 55)
+        doc.setVisible(photo, false)
+        doc.rename(drawing, "Transformed")
+        assertTrue(doc.crop(Rect(5, 4, 47, 34)))
+        val view = TracingView(context).apply {
+            layout(0, 0, 360, 360)
+            open(doc)
+            rotateTo(37f)
+            color = Color.BLUE
+            tool = TracingView.Tool.ERASER
+        }
+        pinchAtCenter(view)
+        val state = view.workspace()
+        val file = File.createTempFile("transformed-", ".tracerr", context.cacheDir)
+        fun render(document: DrawingDocument): IntArray {
+            val bitmap = Bitmap.createBitmap(document.width, document.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.translate(-document.bounds.left.toFloat(), -document.bounds.top.toFloat())
+            document.render(canvas, android.graphics.Paint().apply { isFilterBitmap = false })
+            return bitmap.pixels().also { bitmap.recycle() }
+        }
+        try {
+            val before = render(doc)
+            ProjectFile.write(file, doc, state)
+            val opened = ProjectFile.read(file)
+            assertArrayEquals(before, render(opened.document))
+            val reopened = TracingView(context).apply {
+                layout(0, 0, 360, 360)
+                open(opened.document)
+                restoreWorkspace(opened.workspace)
+            }
+            val originalPoint = floatArrayOf(25.5f, 20.5f).also(view::documentToScreen)
+            val reopenedPoint = floatArrayOf(20.5f, 16.5f).also(reopened::documentToScreen)
+            assertArrayEquals(originalPoint, reopenedPoint, .03f)
+            assertEquals(Color.BLUE, reopened.color)
+            assertEquals(TracingView.Tool.ERASER, reopened.tool)
+            assertFalse(opened.document.canUndo)
+            assertEquals("Transformed", opened.document.selected?.name)
+            assertFalse(checkNotNull(opened.document.importedPhoto).visible)
+            assertTrue(opened.document.layers.all {
+                val bounds = Rect(opened.document.bounds)
+                bounds.contains(it.placement.extent(it.raster.width, it.raster.height))
+            })
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun oversizedProjectSnapshotFailsBeforeReplacingExistingFile() = onUi { context ->
+        val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+        val layers = List(512) { index ->
+            DrawingLayer("Layer $index", RasterLayer(256, 256, bitmap),
+                placement = LayerPlacement(896f, 896f, 8f, 0f))
+        }
+        val doc = DrawingDocument.restore(2048, 2048, layers, 0, -1)
+        val file = File.createTempFile("keep-", ".tracerr", context.cacheDir)
+        try {
+            file.writeText("existing contents")
+            val failure = runCatching {
+                ProjectFile.save(context.contentResolver, Uri.fromFile(file), context.cacheDir, doc, ProjectWorkspace())
+            }.exceptionOrNull()
+            assertTrue(failure is java.io.IOException)
+            assertEquals("existing contents", file.readText())
+            assertEquals(512, doc.layers.size)
+        } finally {
+            file.delete()
+            bitmap.recycle()
+        }
+    }
+
+    @Test
     fun binaryRasterUndoAndRedoAcrossTileBoundaries() {
         val layer = RasterLayer(65, 65)
         val ink = 0xff4d3822.toInt()
