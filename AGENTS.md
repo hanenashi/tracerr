@@ -7,6 +7,8 @@ Android toolchain as described in the brief.
 
 ## Orchestration
 
+Follow the [Tokebako workflow](https://github.com/hanenashi/tokebako/blob/main/knowhow.md). TRACERR's existing project-local configuration and roles are its baseline.
+
 - Use shell commands directly for searches, file reads, metadata inspection,
   builds, tests, and Git operations. Delegate only when independent
   investigation, implementation, or review earns the extra coordination cost.
@@ -19,8 +21,10 @@ Android toolchain as described in the brief.
   Keep routine reads and reviews read-only. Close threads after collecting
   their results. Use the configured roles without model overrides in delegated
   sessions. The installed catalog must select V1 to enforce the nesting cap.
-- Supply the relevant paths, milestone constraints, expected result, and check
-  to run. Keep simple work on the configured low reasoning. For complex
+- Supply only the relevant paths, milestone constraints, expected result, and
+  check to run. Prefer a narrow handoff over a full-transcript fork. Subagents
+  work on local code and isolated checks. The primary handles authorized
+  device and release operations. Keep simple work on low reasoning. For complex
   engineering, such as raster compositing or gesture-state correctness, use
   `gpt-6.2-astra` at `high` in a separate primary session with delegation
   disabled. From the TRACERR root, run:
