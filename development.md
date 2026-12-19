@@ -271,3 +271,17 @@
 - Debug prerelease 0.3.0-rc.1, versionCode 4, API 28–36. APK Signature
   Scheme v2 verification passed. SHA-256
   d2449caf17407b49f8220989a776beb842200c92590389113e6b046bbd9a30cd.
+
+### Czech GitHub Pages guide
+
+- Added a static Czech download and help site under docs/ with release
+  0.3.0-rc.1, installation and quick-start steps, gestures, layers, colour,
+  project saving, transparent export and troubleshooting.
+- Captured three unmodified screenshots directly from the published APK on
+  the isolated API 35 emulator. The demonstration uses the owner's public
+  PSD-derived photo and B.png tracing in a temporary editable project.
+  The original assets and app code were preserved.
+- Verified the desktop and narrow mobile layouts with local Chromium.
+  GitHub Pages uses main /docs; the APK is linked from its existing
+  checksum-verified release. Direct implementation and verification under
+  Tokebako, with no delegated work or model escalation.

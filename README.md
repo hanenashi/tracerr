@@ -3,6 +3,8 @@
 TRACERR is an offline Android app for manually tracing photos with hard,
 pixel-sharp raster tools. [Releases](https://github.com/hanenashi/tracerr/releases)
 has the latest M3 prerelease APK and checksum.
+[Český návod a stažení](https://hanenashi.github.io/tracerr/) provides a short
+Czech introduction, download link, screenshots and user help.
 [development.md](development.md) records design decisions and validation.
 
 ## Build and install
