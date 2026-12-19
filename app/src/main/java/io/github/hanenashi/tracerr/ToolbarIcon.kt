@@ -14,7 +14,7 @@ internal class ToolbarIcon(
 ) : Drawable() {
     enum class Glyph {
         OPEN, EXPORT, UNDO, REDO, PHOTO, LAYERS, SETTINGS, PENCIL, ERASER,
-        PICK, FIT, IMMERSIVE, RESTORE,
+        PICK, FIT, IMMERSIVE, RESTORE, CANVAS, LOCK, UNLOCK,
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -97,14 +97,43 @@ internal class ToolbarIcon(
                 canvas.drawPath(p, paint)
             }
             Glyph.SETTINGS -> {
-                canvas.drawCircle(12f, 12f, 3f, paint)
-                for (i in 0 until 8) {
-                    val a = Math.toRadians((i * 45).toDouble())
-                    val x1 = (12 + 5.5 * kotlin.math.cos(a)).toFloat()
-                    val y1 = (12 + 5.5 * kotlin.math.sin(a)).toFloat()
-                    val x2 = (12 + 8 * kotlin.math.cos(a)).toFloat()
-                    val y2 = (12 + 8 * kotlin.math.sin(a)).toFloat()
-                    canvas.drawLine(x1, y1, x2, y2, paint)
+                for (i in 0 until 32) {
+                    val angle = Math.PI * i / 16
+                    val radius = if (i % 4 in 1..2) 10.0 else 7.2
+                    val x = (12 + radius * kotlin.math.cos(angle)).toFloat()
+                    val y = (12 + radius * kotlin.math.sin(angle)).toFloat()
+                    if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                }
+                p.close()
+                canvas.drawPath(p, paint)
+                canvas.drawCircle(12f, 12f, 3.2f, paint)
+            }
+            Glyph.CANVAS -> {
+                p.moveTo(7f, 3f)
+                p.lineTo(7f, 17f)
+                p.lineTo(21f, 17f)
+                p.moveTo(3f, 7f)
+                p.lineTo(17f, 7f)
+                p.lineTo(17f, 21f)
+                canvas.drawPath(p, paint)
+            }
+            Glyph.LOCK, Glyph.UNLOCK -> {
+                if (glyph == Glyph.LOCK) {
+                    p.moveTo(7f, 10f)
+                    p.lineTo(7f, 7f)
+                    p.cubicTo(7f, 0f, 17f, 0f, 17f, 7f)
+                    p.lineTo(17f, 10f)
+                    canvas.drawPath(p, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawRoundRect(4f, 10f, 20f, 21f, 2f, 2f, paint)
+                    paint.style = Paint.Style.STROKE
+                } else {
+                    p.moveTo(7f, 10f)
+                    p.lineTo(7f, 7f)
+                    p.cubicTo(7f, 1f, 16f, 0f, 18f, 5f)
+                    p.lineTo(20f, 7f)
+                    canvas.drawPath(p, paint)
+                    canvas.drawRoundRect(4f, 10f, 20f, 21f, 2f, 2f, paint)
                 }
             }
             Glyph.PENCIL -> {

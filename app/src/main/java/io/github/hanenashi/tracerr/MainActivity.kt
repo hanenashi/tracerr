@@ -42,7 +42,7 @@ class MainActivity : Activity() {
     private lateinit var canvas: TracingView
     private lateinit var empty: TextView
     private lateinit var open: Button
-    private lateinit var export: Button
+    private lateinit var canvasTools: Button
     private lateinit var undo: Button
     private lateinit var redo: Button
     private lateinit var photo: Button
@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     private lateinit var panelHost: FrameLayout
     private var panel: LinearLayout? = null
     private val chromeInsets = Rect()
+    private var keyboardInset = 0
     private var immersive = false
     private lateinit var editBar: LinearLayout
     private var editReadout: TextView? = null
@@ -89,7 +90,8 @@ class MainActivity : Activity() {
             immersiveTap = preferences.getBoolean("immersiveTap", true)
         }
         empty = TextView(this).apply {
-            text = "Open a photo or TRACERR project"
+            text = "Tap to open a photo or project"
+
             setTextColor(0xffe1e5e9.toInt())
             textSize = 17f
             gravity = Gravity.CENTER
@@ -102,7 +104,7 @@ class MainActivity : Activity() {
         }
         val top = toolbar().also { topBar = it }
         open = top.iconButton(ToolbarIcon.Glyph.OPEN, "File actions", ::showFileMenu)
-        export = top.iconButton(ToolbarIcon.Glyph.EXPORT, "Export transparent PNG", ::chooseExport)
+        canvasTools = top.iconButton(ToolbarIcon.Glyph.CANVAS, "Canvas tools", ::showCanvasTools)
         undo = top.iconButton(ToolbarIcon.Glyph.UNDO, "Undo edit", canvas::undo)
         redo = top.iconButton(ToolbarIcon.Glyph.REDO, "Redo edit", canvas::redo)
         photo = top.iconButton(ToolbarIcon.Glyph.PHOTO, "Toggle reference photo") {
@@ -115,7 +117,7 @@ class MainActivity : Activity() {
         settings = top.iconButton(ToolbarIcon.Glyph.SETTINGS, "Tracing settings", ::showSettings)
         immersiveButton = top.iconButton(ToolbarIcon.Glyph.IMMERSIVE, "Enter immersive mode", ::toggleImmersive)
 
-        val bottom = toolbar().also { toolBar = it }
+        val bottom = toolbar().also { toolBar = it; it.background = capsule() }
         pencil = bottom.iconButton(ToolbarIcon.Glyph.PENCIL, "Pencil") { selectTool(TracingView.Tool.PENCIL) }
         eraser = bottom.iconButton(ToolbarIcon.Glyph.ERASER, "Eraser") { selectTool(TracingView.Tool.ERASER) }
         picker = bottom.iconButton(ToolbarIcon.Glyph.PICK, "Pick colour") { selectTool(TracingView.Tool.EYEDROPPER) }
@@ -137,12 +139,15 @@ class MainActivity : Activity() {
         topScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             isFillViewport = true
+            background = capsule()
+            topBar.background = null
+            clipToOutline = true
             isClickable = true
             addView(topBar, FrameLayout.LayoutParams(dp(8 * 48 + 4), dp(48)))
         }
-        editBar = toolbar()
+        editBar = toolbar().apply { background = capsule() }
         restoreButton = ToolIconButton(ToolbarIcon.Glyph.RESTORE, "Restore controls", ::toggleImmersive).apply {
-            setBackgroundColor(0xd922272b.toInt())
+            background = capsule()
         }
         panelHost = FrameLayout(this).apply {
             isMotionEventSplittingEnabled = false
@@ -208,8 +213,10 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 30) {
             val safe = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             chromeInsets.set(safe.left, safe.top, safe.right, safe.bottom)
+            keyboardInset = insets.getInsets(WindowInsets.Type.ime()).bottom
         } else {
             val cutout = insets.displayCutout
+            keyboardInset = if (insets.systemWindowInsetBottom > insets.stableInsetBottom) insets.systemWindowInsetBottom else 0
             chromeInsets.set(
                 maxOf(insets.stableInsetLeft, cutout?.safeInsetLeft ?: 0),
                 maxOf(insets.stableInsetTop, cutout?.safeInsetTop ?: 0),
@@ -217,13 +224,14 @@ class MainActivity : Activity() {
                 maxOf(insets.stableInsetBottom, cutout?.safeInsetBottom ?: 0),
             )
         }
-        canvas.setFitMargins(chromeInsets.left, chromeInsets.top + dp(48),
-            chromeInsets.right, chromeInsets.bottom + dp(48))
+        canvas.setFitMargins(chromeInsets.left, chromeInsets.top + dp(54),
+            chromeInsets.right, chromeInsets.bottom + dp(54))
         positionChrome()
     }
 
     private fun positionChrome() {
-        val topAvailable = root.width - chromeInsets.left - chromeInsets.right - topBar.paddingLeft - topBar.paddingRight
+        val margin = dp(6)
+        val topAvailable = root.width - chromeInsets.left - chromeInsets.right - margin * 2 - topBar.paddingLeft - topBar.paddingRight
         val buttonWidth = maxOf(dp(48), topAvailable / topBar.childCount)
         for (index in 0 until topBar.childCount) {
             val button = topBar.getChildAt(index)
@@ -236,16 +244,19 @@ class MainActivity : Activity() {
         }
         for (view in listOf(topScroll, toolBar, editBar, restoreButton)) {
             val params = view.layoutParams as FrameLayout.LayoutParams
-            params.setMargins(chromeInsets.left, chromeInsets.top, chromeInsets.right, chromeInsets.bottom)
+            params.setMargins(chromeInsets.left + margin, chromeInsets.top + margin, chromeInsets.right + margin, chromeInsets.bottom + margin)
             view.layoutParams = params
         }
         panel?.let { card ->
-            val availableWidth = (root.width - chromeInsets.left - chromeInsets.right - dp(12)).coerceAtLeast(dp(1))
-            val availableHeight = (root.height - chromeInsets.top - chromeInsets.bottom - dp(12)).coerceAtLeast(dp(1))
-            val params = FrameLayout.LayoutParams(minOf(dp(460), availableWidth), minOf(dp(440), availableHeight),
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-            params.setMargins(chromeInsets.left + dp(6), chromeInsets.top + dp(6),
-                chromeInsets.right + dp(6), chromeInsets.bottom + dp(6))
+            val safeLeft = chromeInsets.left + margin
+            val safeTop = chromeInsets.top + margin
+            val safeRight = root.width - chromeInsets.right - margin
+            val safeBottom = root.height - maxOf(chromeInsets.bottom, keyboardInset) - margin
+            val panelWidth = minOf(dp(460), (safeRight - safeLeft).coerceAtLeast(1))
+            val panelHeight = minOf(dp(440), (safeBottom - safeTop).coerceAtLeast(1))
+            val params = FrameLayout.LayoutParams(panelWidth, panelHeight, Gravity.TOP or Gravity.LEFT)
+            params.leftMargin = safeLeft + (safeRight - safeLeft - panelWidth).coerceAtLeast(0) / 2
+            params.topMargin = (safeBottom - panelHeight).coerceAtLeast(safeTop)
             card.layoutParams = params
         }
     }
@@ -314,6 +325,20 @@ class MainActivity : Activity() {
         panel = null
         panelHost.removeAllViews()
         panelHost.visibility = View.GONE
+    }
+
+    private fun showCanvasTools() {
+        val doc = canvas.document ?: return
+        PopupMenu(this, canvasTools).apply {
+            menu.add("Crop canvas").setOnMenuItemClickListener { canvas.beginCrop(); true }
+            menu.add("Resize image").setOnMenuItemClickListener { showImageResize(doc); true }
+            menu.add("Canvas bounds").setOnMenuItemClickListener {
+                canvas.beginCrop()
+                (canvas.edit as? CanvasEdit.Crop)?.let(::showCropBounds)
+                true
+            }
+            show()
+        }
     }
 
     private fun showFileMenu() {
@@ -685,11 +710,11 @@ class MainActivity : Activity() {
                     updateDocument()
                     rebuild()
                 }
-                row.button(if (layer.locked) "🔒" else "🔓", if (layer.locked) "Unlock ${layer.name}" else "Lock ${layer.name}") {
+                row.iconButton(if (layer.locked) ToolbarIcon.Glyph.LOCK else ToolbarIcon.Glyph.UNLOCK, if (layer.locked) "Unlock ${layer.name}" else "Lock ${layer.name}") {
                     doc.setLocked(layer, !layer.locked)
                     updateDocument()
                     rebuild()
-                }
+                }.mark(layer.locked)
                 content.addView(row)
             }
             if (selected != null) {
@@ -757,18 +782,7 @@ class MainActivity : Activity() {
             }
             val actions = toolbar()
             actions.button("Add layer", "Add drawing layer") { doc.add(); updateDocument(); rebuild() }
-            actions.button("Crop canvas", "Crop canvas") {
-                closePanel()
-                canvas.beginCrop()
-            }
             content.addView(actions)
-            content.addView(Button(this).apply {
-                text = "Resize image"
-                setOnClickListener {
-                    closePanel()
-                    showImageResize(doc)
-                }
-            })
         }
         rebuild()
         showPanel("Layers", content)
@@ -981,11 +995,11 @@ class MainActivity : Activity() {
         val active = doc != null && !busy
         canvas.isEnabled = active
         empty.isEnabled = !busy
-        empty.text = if (busy) "Opening photo…" else "Open a photo or TRACERR project"
+        empty.text = if (busy) "Opening…" else "Tap to open a photo or project"
         empty.visibility = if (doc == null) View.VISIBLE else View.GONE
         val idle = !busy && canvas.edit == null
         open.isEnabled = idle
-        export.isEnabled = active && idle
+        canvasTools.isEnabled = active && idle
         undo.isEnabled = active && idle && doc?.canUndo == true
         redo.isEnabled = active && idle && doc?.canRedo == true
         for (control in listOf(layers, pencil, eraser, picker, size, angle, fit)) control.isEnabled = active && idle
@@ -1022,6 +1036,11 @@ class MainActivity : Activity() {
         if (angle.text == label && angle.contentDescription.startsWith("$degrees degrees")) return
         angle.text = label
         angle.contentDescription = "$degrees degrees. Tap to reset. Touch and hold for angle choices."
+    }
+
+    private fun capsule() = GradientDrawable().apply {
+        setColor(0xf2212529.toInt())
+        cornerRadius = dp(24).toFloat()
     }
 
     private fun toolbar() = LinearLayout(this).apply {
