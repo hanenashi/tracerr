@@ -40,7 +40,8 @@ import kotlin.math.roundToInt
 class MainActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var canvas: TracingView
-    private lateinit var empty: TextView
+    private lateinit var empty: FrameLayout
+    private lateinit var emptyHint: TextView
     private lateinit var open: Button
     private lateinit var canvasTools: Button
     private lateinit var undo: Button
@@ -58,7 +59,7 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var topScroll: HorizontalScrollView
     private lateinit var topBar: LinearLayout
-    private lateinit var toolBar: LinearLayout
+    private lateinit var bottomScroll: HorizontalScrollView
     private lateinit var sampleSource: Button
     private lateinit var immersiveButton: Button
     private lateinit var restoreButton: Button
@@ -86,16 +87,25 @@ class MainActivity : Activity() {
         ).apply {
             setBackgroundColor(0xff121416.toInt())
             previewOffset = preferences.getBoolean("previewOffset", true)
+            pickerOffset = preferences.getInt("pickerOffset", 0)
+            pickerOffsetDirection = TracingView.OffsetDirection.entries.getOrElse(preferences.getInt("pickerDirection", 0)) { TracingView.OffsetDirection.ABOVE }
+            pickerSize = preferences.getInt("pickerSize", 1).takeIf { it in listOf(1, 3, 5) } ?: 1
             historyTaps = preferences.getBoolean("historyTaps", true)
             immersiveTap = preferences.getBoolean("immersiveTap", true)
         }
-        empty = TextView(this).apply {
+        emptyHint = TextView(this).apply {
             text = "Tap to open a photo or project"
 
             setTextColor(0xffe1e5e9.toInt())
             textSize = 17f
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(10), dp(16), dp(10))
+            setCompoundDrawablesWithIntrinsicBounds(null, ToolbarIcon(ToolbarIcon.Glyph.OPEN, 0xffb9bfc4.toInt(), dp(28)), null, null)
+            compoundDrawablePadding = dp(12)
+        }
+        empty = FrameLayout(this).apply {
+            addView(emptyHint, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            contentDescription = "Tap to open a photo or project"
             setOnClickListener { choosePhoto() }
         }
         val stage = FrameLayout(this).apply {
@@ -117,7 +127,7 @@ class MainActivity : Activity() {
         settings = top.iconButton(ToolbarIcon.Glyph.SETTINGS, "Tracing settings", ::showSettings)
         immersiveButton = top.iconButton(ToolbarIcon.Glyph.IMMERSIVE, "Enter immersive mode", ::toggleImmersive)
 
-        val bottom = toolbar().also { toolBar = it; it.background = capsule() }
+        val bottom = toolbar().apply { background = null }
         pencil = bottom.iconButton(ToolbarIcon.Glyph.PENCIL, "Pencil") { selectTool(TracingView.Tool.PENCIL) }
         eraser = bottom.iconButton(ToolbarIcon.Glyph.ERASER, "Eraser") { selectTool(TracingView.Tool.ERASER) }
         picker = bottom.iconButton(ToolbarIcon.Glyph.PICK, "Pick colour") { selectTool(TracingView.Tool.EYEDROPPER) }
@@ -126,7 +136,16 @@ class MainActivity : Activity() {
             val size = dp(22)
             addView(View(this@MainActivity).apply { background = swatchColor },
                 FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-            bottom.addView(this, LinearLayout.LayoutParams(dp(29), dp(48)))
+            bottom.addView(this, LinearLayout.LayoutParams(dp(48), dp(48)))
+            setOnClickListener {
+                if (!busy && canvas.document != null && canvas.edit == null) {
+                    showPanel("Colour", ColourPanel(this@MainActivity, preferences, canvas.color) { value ->
+                        canvas.color = value
+                        closePanel()
+                        refresh()
+                    })
+                }
+            }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
         size = bottom.button("1 px", "Brush diameter in document pixels", ::showSize)
@@ -145,6 +164,19 @@ class MainActivity : Activity() {
             isClickable = true
             addView(topBar, FrameLayout.LayoutParams(dp(8 * 48 + 4), dp(48)))
         }
+        for (index in 0 until bottom.childCount) {
+            val control = bottom.getChildAt(index)
+            val params = control.layoutParams as LinearLayout.LayoutParams
+            params.width = if (control === sampleSource) dp(96) else dp(48)
+            control.layoutParams = params
+        }
+        bottomScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            background = capsule()
+            clipToOutline = true
+            addView(bottom, FrameLayout.LayoutParams(-2, dp(48)))
+        }
         editBar = toolbar().apply { background = capsule() }
         restoreButton = ToolIconButton(ToolbarIcon.Glyph.RESTORE, "Restore controls", ::toggleImmersive).apply {
             background = capsule()
@@ -158,7 +190,7 @@ class MainActivity : Activity() {
             setBackgroundColor(0xff121416.toInt())
             addView(stage, FrameLayout.LayoutParams(-1, -1))
             addView(topScroll, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP))
-            addView(bottom, FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM))
+            addView(bottomScroll, FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM))
             addView(editBar, FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM))
             addView(restoreButton, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.RIGHT))
             addView(panelHost, FrameLayout.LayoutParams(-1, -1))
@@ -242,7 +274,7 @@ class MainActivity : Activity() {
                 button.layoutParams = params
             }
         }
-        for (view in listOf(topScroll, toolBar, editBar, restoreButton)) {
+        for (view in listOf(topScroll, bottomScroll, editBar, restoreButton)) {
             val params = view.layoutParams as FrameLayout.LayoutParams
             params.setMargins(chromeInsets.left + margin, chromeInsets.top + margin, chromeInsets.right + margin, chromeInsets.bottom + margin)
             view.layoutParams = params
@@ -282,7 +314,7 @@ class MainActivity : Activity() {
     private fun refreshChrome() {
         val editing = canvas.edit != null
         topScroll.visibility = if (!immersive && !editing) View.VISIBLE else View.GONE
-        toolBar.visibility = if (!immersive && !editing) View.VISIBLE else View.GONE
+        bottomScroll.visibility = if (!immersive && !editing) View.VISIBLE else View.GONE
         editBar.visibility = if (editing) View.VISIBLE else View.GONE
         restoreButton.visibility = if (immersive) View.VISIBLE else View.GONE
     }
@@ -322,6 +354,12 @@ class MainActivity : Activity() {
 
     private fun closePanel() {
         if (panel == null) return
+        val focused = panel?.findFocus()
+        if (focused is EditText) {
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .hideSoftInputFromWindow(focused.windowToken, 0)
+            focused.clearFocus()
+        }
         panel = null
         panelHost.removeAllViews()
         panelHost.visibility = View.GONE
@@ -429,6 +467,7 @@ class MainActivity : Activity() {
         }
     }
 
+    @SuppressLint("WrongConstant") // The result flags are masked to the two URI grant flags.
     @Deprecated("Result handling for the platform document picker.")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
@@ -527,6 +566,7 @@ class MainActivity : Activity() {
             if (!view.isEnabled) return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    view.parent.requestDisallowInterceptTouchEvent(true)
                     origin = event.rawX
                     originalDiameter = canvas.diameter
                     dragging = false
@@ -609,14 +649,29 @@ class MainActivity : Activity() {
     }
 
     private fun showPickerSource() {
-        val sources = EyedropperLoupe.Source.entries
-        AlertDialog.Builder(this).setTitle("Eyedropper source")
-            .setSingleChoiceItems(sources.map { it.label }.toTypedArray(), canvas.pickerSource.ordinal) { dialog, selected ->
-                canvas.pickerSource = sources[selected]
-                selectTool(TracingView.Tool.EYEDROPPER)
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null).show()
+        val content = dialogContent()
+        for (source in EyedropperLoupe.Source.entries) {
+            content.addView(Button(this).apply {
+                text = source.label
+                isSelected = canvas.pickerSource == source
+                setOnClickListener {
+                    canvas.pickerSource = source
+                    selectTool(TracingView.Tool.EYEDROPPER)
+                    showPickerSource()
+                }
+            })
+        }
+        val row = toolbar()
+        for (pixels in listOf(1, 3, 5)) {
+            row.button("$pixels × $pixels", "Sample $pixels by $pixels pixels") {
+                canvas.pickerSize = pixels
+                preferences.edit().putInt("pickerSize", pixels).apply()
+                closePanel()
+                refresh()
+            }.mark(canvas.pickerSize == pixels)
+        }
+        content.addView(row)
+        showPanel("Eyedropper source and size", content)
     }
 
     private fun showSettings() {
@@ -651,6 +706,25 @@ class MainActivity : Activity() {
             }
         }
         content.addView(offsetDirection)
+        content.slider("Eyedropper offset", "dp", 0, 96, canvas.pickerOffset) {
+            canvas.pickerOffset = it
+            preferences.edit().putInt("pickerOffset", it).apply()
+        }
+        content.addView(Button(this).apply {
+            isAllCaps = false
+            fun update() { text = "Picker direction · ${canvas.pickerOffsetDirection.label()}" }
+            update()
+            setOnClickListener {
+                val directions = TracingView.OffsetDirection.entries
+                AlertDialog.Builder(this@MainActivity).setTitle("Eyedropper direction")
+                    .setSingleChoiceItems(directions.map { it.label() }.toTypedArray(), canvas.pickerOffsetDirection.ordinal) { dialog, which ->
+                        canvas.pickerOffsetDirection = directions[which]
+                        preferences.edit().putInt("pickerDirection", which).apply()
+                        update()
+                        dialog.dismiss()
+                    }.show()
+            }
+        })
         content.addView(Switch(this).apply {
             text = "Rotation lock"
             isChecked = canvas.rotationLocked
@@ -995,7 +1069,7 @@ class MainActivity : Activity() {
         val active = doc != null && !busy
         canvas.isEnabled = active
         empty.isEnabled = !busy
-        empty.text = if (busy) "Opening…" else "Tap to open a photo or project"
+        emptyHint.text = if (busy) "Opening…" else "Tap to open a photo or project"
         empty.visibility = if (doc == null) View.VISIBLE else View.GONE
         val idle = !busy && canvas.edit == null
         open.isEnabled = idle
@@ -1009,11 +1083,11 @@ class MainActivity : Activity() {
         size.visibility = if (sampling) View.GONE else View.VISIBLE
         swatch.visibility = if (canvas.tool == TracingView.Tool.PENCIL) View.VISIBLE else View.GONE
         sampleSource.visibility = if (sampling) View.VISIBLE else View.GONE
-        sampleSource.setLabel(when (canvas.pickerSource) {
+        sampleSource.setLabel((when (canvas.pickerSource) {
             EyedropperLoupe.Source.PHOTO -> "Photo"
             EyedropperLoupe.Source.SELECTED -> "Layer"
-            EyedropperLoupe.Source.COMPOSITE -> "Composite"
-        })
+            EyedropperLoupe.Source.COMPOSITE -> "Visible"
+        }) + " ${canvas.pickerSize}×${canvas.pickerSize}")
         refreshChrome()
         photo.isEnabled = active && idle && doc?.importedPhoto != null
         photo.mark(doc?.importedPhoto?.visible == true)
@@ -1027,7 +1101,7 @@ class MainActivity : Activity() {
         size.contentDescription = "Brush diameter ${canvas.diameter} pixels. Tap for exact size or drag horizontally."
         swatchColor.setColor(canvas.color)
         swatchColor.setStroke(dp(1), 0xffb9bfc4.toInt())
-        swatch.contentDescription = "Selected colour #%06X".format(Locale.ROOT, canvas.color and 0xffffff)
+        swatch.contentDescription = "Choose colour · #%06X".format(Locale.ROOT, canvas.color and 0xffffff)
     }
 
     private fun refreshAngle() {

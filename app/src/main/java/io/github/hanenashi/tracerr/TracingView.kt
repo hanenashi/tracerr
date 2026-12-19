@@ -55,6 +55,9 @@ internal class TracingView(
             field = value
             clearCursor()
         }
+    var pickerOffset = 0
+    var pickerOffsetDirection = OffsetDirection.ABOVE
+    var pickerSize = 1
     var offset = 0
         set(value) {
             field = value
@@ -553,8 +556,8 @@ internal class TracingView(
         var screenX = x
         var screenY = y
         if (pointerType == MotionEvent.TOOL_TYPE_FINGER) {
-            val delta = offset * densityScale
-            when (offsetDirection) {
+            val delta = (if (tool == Tool.EYEDROPPER) pickerOffset else offset) * densityScale
+            when (if (tool == Tool.EYEDROPPER) pickerOffsetDirection else offsetDirection) {
                 OffsetDirection.ABOVE -> screenY -= delta
                 OffsetDirection.BELOW -> screenY += delta
                 OffsetDirection.LEFT -> screenX -= delta
@@ -570,7 +573,7 @@ internal class TracingView(
             lastBrushPoint.set(cursorX, cursorY)
             hasLastBrushPoint = true
         }
-        if (tool == Tool.EYEDROPPER) loupe.update(doc, pickerSource, cursorX, cursorY)
+        if (tool == Tool.EYEDROPPER) loupe.update(doc, pickerSource, documentPoint[0], documentPoint[1], pickerSize)
     }
 
     private fun moveViewport(doc: DrawingDocument, event: MotionEvent) {
@@ -649,7 +652,11 @@ internal class TracingView(
     }
 
     private fun drawCursor(canvas: Canvas) {
-        val size = if (tool == Tool.EYEDROPPER) 1 else diameter
+        if (tool == Tool.EYEDROPPER) {
+            loupe.drawFootprint(canvas, densityScale / scale)
+            return
+        }
+        val size = diameter
         if (size != footprintDiameter) updateFootprint(size)
         val save = canvas.save()
         canvas.translate(cursorX.toFloat(), cursorY.toFloat())

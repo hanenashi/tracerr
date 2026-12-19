@@ -1,0 +1,153 @@
+package io.github.hanenashi.tracerr
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.InputFilter
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import java.util.Locale
+import kotlin.math.roundToInt
+
+internal class ColourPanel(
+    context: Context,
+    private val prefs: SharedPreferences,
+    current: Int,
+    private val onChoose: (Int) -> Unit,
+) : LinearLayout(context) {
+    private val hsv = FloatArray(3)
+    private var updating = false
+    private var chosen = current or Color.BLACK
+    private val sliders = ArrayList<SeekBar>()
+    private val swatch = View(context)
+    private val hex = EditText(context)
+
+    init {
+        orientation = VERTICAL
+        setPadding(dp(10), dp(4), dp(10), dp(10))
+        addView(TextView(context).apply { text = "Presets · hold a slot to replace it with the preview" })
+        for (offset in presets.indices step 5) {
+            val row = LinearLayout(context)
+            for (index in offset until minOf(offset + 5, presets.size)) {
+                val slot = View(context)
+                fun updateSlot() {
+                    val color = prefs.getInt("colourPreset$index", presets[index])
+                    slot.background = colourBackground(color)
+                    slot.contentDescription = "Preset ${index + 1} ${format(color)}"
+                }
+                updateSlot()
+                slot.setOnClickListener { onChoose(prefs.getInt("colourPreset$index", presets[index])) }
+                slot.setOnLongClickListener {
+                    if (validHex() == null) return@setOnLongClickListener false
+                    prefs.edit().putInt("colourPreset$index", chosen).apply()
+                    updateSlot()
+                    true
+                }
+                row.addView(slot, LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            }
+            addView(row)
+        }
+
+        addView(TextView(context).apply { text = "Custom colour" })
+        val preview = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        preview.addView(swatch, LayoutParams(dp(48), dp(48)))
+        hex.apply {
+            setSingleLine()
+            hint = "#RRGGBB"
+            contentDescription = "RGB hex colour"
+            filters = arrayOf(InputFilter.LengthFilter(7))
+        }
+        preview.addView(hex, LayoutParams(0, dp(48), 1f))
+        addView(preview)
+        for ((index, title) in listOf("Hue", "Saturation", "Value").withIndex()) {
+            addView(TextView(context).apply { text = title })
+            val slider = SeekBar(context).apply {
+                max = if (index == 0) 359 else 100
+                contentDescription = title
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+                    override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                        if (updating) return
+                        hsv[index] = if (index == 0) progress.toFloat() else progress / 100f
+                        setPreview(Color.HSVToColor(hsv), syncSliders = false)
+                    }
+                })
+            }
+            sliders.add(slider)
+            addView(slider, LayoutParams(-1, dp(48)))
+        }
+        val apply = Button(context).apply {
+            text = "Apply colour"
+            setOnClickListener {
+                val value = validHex()
+                if (value == null) hex.error = "Enter six RGB hex digits"
+                else onChoose(value)
+            }
+        }
+        addView(apply)
+        hex.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (updating) return
+                val value = validHex() ?: return
+                chosen = value
+                swatch.background = colourBackground(value)
+                Color.colorToHSV(value, hsv)
+                updating = true
+                syncSliders()
+                updating = false
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        setPreview(chosen, syncSliders = true)
+    }
+
+    private fun validHex(): Int? {
+        val value = hex.text.toString().removePrefix("#")
+        if (value.length != 6) return null
+        return value.toIntOrNull(16)?.takeIf { it in 0..0xffffff }?.or(Color.BLACK)
+    }
+
+    private fun setPreview(color: Int, syncSliders: Boolean) {
+        chosen = color
+        updating = true
+        swatch.background = colourBackground(color)
+        hex.setText(format(color))
+        if (syncSliders) {
+            Color.colorToHSV(color, hsv)
+            syncSliders()
+        }
+        updating = false
+    }
+
+    private fun syncSliders() {
+        sliders[0].progress = hsv[0].roundToInt().coerceIn(0, 359)
+        sliders[1].progress = (hsv[1] * 100).roundToInt()
+        sliders[2].progress = (hsv[2] * 100).roundToInt()
+    }
+
+    private fun colourBackground(color: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(5).toFloat()
+        setStroke(dp(1), 0xffc3c7ca.toInt())
+    }
+
+    private fun format(color: Int) = "#%06X".format(Locale.ROOT, color and 0xffffff)
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+
+    private companion object {
+        val presets = intArrayOf(
+            Color.BLACK, 0xff404040.toInt(), 0xff808080.toInt(), 0xffc0c0c0.toInt(), Color.WHITE,
+            Color.RED, 0xffffa000.toInt(), Color.YELLOW, Color.GREEN, Color.BLUE,
+        )
+    }
+}

@@ -402,8 +402,10 @@ class TracingTest {
         doc.setLocked(drawing, true)
         doc.setVisible(photo, false)
         view.tool = TracingView.Tool.EYEDROPPER
-        view.offset = 20
-        view.offsetDirection = TracingView.OffsetDirection.RIGHT
+        view.offset = 70
+        view.pickerOffset = 20
+        view.offsetDirection = TracingView.OffsetDirection.LEFT
+        view.pickerOffsetDirection = TracingView.OffsetDirection.RIGHT
         pinchAtCenter(view)
         view.rotateTo(37f)
         val delta = view.scale / 2f
@@ -432,6 +434,52 @@ class TracingTest {
         assertEquals(Color.GREEN, drawing.pixel(30, 20))
         doc.undo()
         assertTrue(photo.visible)
+    }
+
+    @Test
+    fun pickerAreaUsesAlphaWeightedSourcePixelsAndClippedEdges() = onUi { context ->
+        val bitmap = Bitmap.createBitmap(3, 3, Bitmap.Config.ARGB_8888)
+        bitmap.setPixel(0, 0, Color.RED)
+        bitmap.setPixel(1, 0, Color.argb(128, 0, 0, 255))
+        val layer = DrawingLayer("Source", RasterLayer(3, 3, bitmap), visible = false, locked = true)
+        val doc = DrawingDocument.restore(3, 3, listOf(layer), 0, 0)
+        val loupe = EyedropperLoupe(context.resources.displayMetrics.density)
+        loupe.update(doc, EyedropperLoupe.Source.PHOTO, .5f, .5f, 1)
+        assertEquals(Color.RED, loupe.colour)
+        loupe.update(doc, EyedropperLoupe.Source.PHOTO, .5f, .5f, 3)
+        assertEquals(Color.rgb(170, 0, 85), loupe.colour)
+        loupe.update(doc, EyedropperLoupe.Source.PHOTO, .5f, .5f, 5)
+        assertEquals(Color.rgb(170, 0, 85), loupe.colour)
+        loupe.update(doc, EyedropperLoupe.Source.COMPOSITE, .5f, .5f, 5)
+        assertEquals(null, loupe.colour)
+        assertFalse(doc.canUndo)
+    }
+
+    @Test
+    fun colourPanelAppliesHexAndPersistsOnlyExplicitPresetOverrides() = onUi { context ->
+        val prefs = context.getSharedPreferences("test-colours", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val selections = mutableListOf<Int>()
+        try {
+            val panel = ColourPanel(context, prefs, Color.BLACK) { selections.add(it) }
+            val hex = panel.descendants().filterIsInstance<android.widget.EditText>().first()
+            val apply = panel.descendants().filterIsInstance<android.widget.Button>().first { it.text == "Apply colour" }
+            hex.setText("#12AB34")
+            assertTrue(selections.isEmpty())
+            assertTrue(prefs.all.isEmpty())
+            apply.performClick()
+            assertEquals(listOf(Color.rgb(18, 171, 52)), selections)
+            val first = panel.descendants().first { it.contentDescription?.startsWith("Preset 1 ") == true }
+            assertTrue(first.performLongClick())
+            val reopened = ColourPanel(context, prefs, Color.WHITE) { selections.add(it) }
+            reopened.descendants().first { it.contentDescription?.startsWith("Preset 1 ") == true }.performClick()
+            assertEquals(listOf(Color.rgb(18, 171, 52), Color.rgb(18, 171, 52)), selections)
+            hex.setText("bad")
+            apply.performClick()
+            assertEquals(2, selections.size)
+        } finally {
+            prefs.edit().clear().commit()
+        }
     }
 
     @Test

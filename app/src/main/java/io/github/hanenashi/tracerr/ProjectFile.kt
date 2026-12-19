@@ -116,6 +116,7 @@ internal object ProjectFile {
     fun read(file: File): OpenProject {
         try {
             return ZipFile(file).use { zip ->
+                if (zip.size() > MAX_LAYERS + 1) invalid()
                 val entries = zip.entries().toList()
                 if (entries.size > MAX_LAYERS + 1 || entries.map { it.name }.toSet().size != entries.size) invalid()
                 val json = zip.getEntry("project.json") ?: invalid()
@@ -124,7 +125,7 @@ internal object ProjectFile {
                 if (root.getInt("schema") != SCHEMA) throw IOException("Unsupported TRACERR project version.")
                 val width = root.getInt("width")
                 val height = root.getInt("height")
-                val budget = minOf(16_000_000L, Runtime.getRuntime().maxMemory() / 16)
+                val budget = Runtime.getRuntime().maxMemory() / 8
                 if (width !in 1..8192 || height !in 1..8192 || width.toLong() * height > budget) invalid()
                 val records = root.getJSONArray("layers")
                 if (records.length() > MAX_LAYERS) invalid()

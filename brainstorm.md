@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
 Updated: 2026-12-05
-Status: M1, M2 and the B22–B31 refinement pass are implemented in v0.2.0-rc.2, installed on the owner's Pixel. Hands-on feedback now defines M3: straightforward project persistence first (B33–B35), followed by targeted GUI and colour refinements (B36–B42). The owner will explicitly authorize implementation. No elaborate autosave/recovery system or movable toolbox is requested.
+Status: M1, M2 and B22–B31 are implemented in v0.2.0-rc.2 on the owner's Pixel. The authorized M3 passes B33–B42 are implemented in v0.3.0-rc.1 and emulator-tested; physical-device evaluation is deferred. No elaborate autosave/recovery system or movable toolbox is requested.
 
 ## 1. Purpose
 
@@ -234,7 +234,7 @@ B22–B31 implemented in v0.2.0-rc.2, with 15 passing emulator instrumentation t
 
 ### M3 — simple persistence, then targeted GUI fixes
 
-Next authorized pass: implement B33–B35 (manual save/load, workspace restore and empty-canvas Open) first. Verify saving and reopening before proceeding to B36–B42 (lock glyphs, clipped settings overlay, floating capsule bars, direct access to canvas tools, eyedropper offset and area sampling, recognizable Settings icon, and colour presets and custom colours). No continuous autosave, recovery browser, full-history persistence or other deferred features. See sections 7 and 9c.
+M3 implemented B33–B35 (manual save/load, workspace restore and empty-canvas Open) first and verified saving/reopening before B36–B42 (lock glyphs, clipped settings overlay, floating capsule bars, direct access to canvas tools, eyedropper offset and area sampling, recognizable Settings icon, and colour presets and custom colours). No continuous autosave, recovery browser, full-history persistence or other deferred features. See sections 7 and 9c.
 
 ### Acceptance checks for M1 (retain as regression checks)
 

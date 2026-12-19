@@ -2,7 +2,7 @@
 
 TRACERR is an offline Android app for manually tracing photos with hard,
 pixel-sharp raster tools. [Releases](https://github.com/hanenashi/tracerr/releases)
-has the latest M2 prerelease APK and checksum.
+has the latest M3 prerelease APK and checksum.
 [development.md](development.md) records design decisions and validation.
 
 ## Build and install
@@ -16,8 +16,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 The APK supports Android 9 (API 28) and newer. You can also open it on the
-phone to start Android's installer. Export unfinished drawings before updating
-or quitting. Documents and undo history live in memory.
+phone to start Android's installer. Save unfinished drawings as editable projects before updating or quitting.
+Undo history stays in memory for the current editing session.
 
 With only your intended test handset or emulator available to ADB, run:
 
@@ -27,7 +27,8 @@ With only your intended test handset or emulator available to ADB, run:
 
 ## Trace
 
-- Open a photo with the folder icon. Import applies EXIF orientation and
+- Tap anywhere on the empty canvas or use the folder icon to open a photo or
+  editable project. Import applies EXIF orientation and
   keeps the decoded resolution within memory limits. Settings controls
   lock, visibility, opacity, and drawing-layer defaults for future imports.
 - Tap the **px** number for an exact diameter or drag it horizontally to
@@ -42,8 +43,14 @@ With only your intended test handset or emulator available to ADB, run:
   that behaviour.
 - Choose the eyedropper to magnify and sample. Its source control selects the
   original photo, the active layer, or the visible composite. Release to
-  confirm the highlighted pixel and return to Pencil. Sampling one layer
-  ignores its lock, visibility, and display opacity.
+  confirm the highlighted pixel or 3 × 3 / 5 × 5 area average and return to
+  Pencil. Sampling one layer ignores its lock, visibility, and display opacity.
+  Set the picker’s own offset distance and direction in Settings; area samples
+  average in-bounds, nontransparent pixels weighted by alpha.
+- Tap the pencil colour swatch for presets, hue/saturation/value controls, and
+  exact RGB hex input. Apply a custom colour or tap a preset. Hold a preset
+  slot to replace it with the previewed colour for future projects. Close
+  discards an unapplied custom colour.
 
 ## Gestures and controls
 
@@ -76,16 +83,17 @@ With only your intended test handset or emulator available to ADB, run:
   opacities baked into its pixels. Undo restores both layers.
 - **Transform selected layer** previews movement, uniform scaling, and
   rotation. Drag to move or choose **Scale** or **Angle**, then apply or cancel.
-- **Crop canvas** has eight handles for corners and edges. Drag inside to
+- From the upper Canvas tools icon, choose **Crop canvas** for eight handles for corners and edges. Drag inside to
   reposition the crop or outside to pan. **Bounds** accepts exact coordinates
   and dimensions. Crop clips without resampling. Expand the bounds to reveal
-  retained pixels.
+  retained pixels in the current session. **Canvas bounds** opens exact entry
+  directly.
 - **Resize image** changes actual document resolution. Enter both dimensions
   or let width or height drive the other from the current canvas proportions.
   The panel shows the resulting pixel dimensions before applying. Resize
   uses nearest-neighbour resampling across all layers, including locked
   layers and retained off-canvas content, and can be undone.
-- Export PNG with the export icon. The output contains visible layers marked
+- Export PNG from the folder menu. The output contains visible layers marked
   **Include in PNG**, at the current canvas dimensions and document
   orientation. The photo starts excluded. Locking an included layer leaves
   its export eligibility intact.
@@ -94,11 +102,32 @@ The supplied [assets](assets/) are development fixtures. To try the original
 photo, export `Layer 1` or `Layer 1 copy` from the PSD as a PNG and open it in
 TRACERR.
 
+## Editable projects
+
+The folder menu offers **Open photo or project**, **Save project**, **Save
+project as…**, and **Export transparent PNG**. First Save opens Android’s
+document picker. Further Save actions overwrite the associated file; Save As
+chooses a new destination. Before leaving or replacing a changed document,
+choose Save, Don't save, or Cancel.
+
+A .tracerr file contains versioned JSON and independent PNG layer rasters
+clipped to the current canvas, including hidden and PNG-excluded layers.
+Reopen restores layer order, names, flags, selected layer, photo identity,
+current colour/tool and viewport. Transformed layers are sampled onto the
+document grid. Undo history and pixels outside the saved canvas are absent
+from reopened projects; the live session retains them. PNG export remains
+independent. Saving prepares a complete archive before writing through the
+Android document provider. Provider-dependent overwrite failures are reported.
+
 ## Real-device acceptance
 
 `v0.2.0-rc.2` is installed and checksum-verified on Teneichan (Pixel 10a,
-Android 17). The checks below are still pending on that handset.
+Android 17). The new M3 prerelease is pending hands-on validation.
 
+- Save, reopen, overwrite, Save As, and export via the device document picker;
+  test dirty-document prompts and cancelled operations.
+- Verify the new capsule controls, lock glyphs, settings scroll and keyboard
+  behavior, sampling area outline, and colour panel at handset size.
 - Try tap timing, slower finger arrivals during drawing, and pinch/rotate at
   different zooms. Confirm that aborting a stroke leaves Undo aimed at the
   last completed edit.

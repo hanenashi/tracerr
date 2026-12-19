@@ -212,3 +212,62 @@
 - Verified Android reports `versionName=0.2.0-rc.2` and `versionCode=3`.
   The installed APK's SHA-256 matches the published prerelease. Hands-on
   validation is still pending.
+
+## 2026-12-20 — M3 manual projects and UI refinements B33–B42
+
+- B33–B35: version 1 project archives contain JSON and bounded per-layer PNG
+  snapshots at full source opacity, normalized to the current canvas.
+  Hidden/excluded layers and photo identity survive. Reopen begins clean
+  history. The live revision checkpoint follows undo/redo and distinguishes
+  branches, so Save can suppress unnecessary dirty prompts. Workspace stores
+  relative fit zoom, view angle, center, tool and colour. File actions use
+  the platform picker with URI grants, and the empty canvas is a single Open
+  target. Save stages a complete archive in cache before provider overwrite.
+  A provider that fails during its final write may leave a partial destination;
+  the in-memory document and dirty checkpoint survive. Files have dimension,
+  layer-count, archive and memory limits. A transformed source is sampled
+  onto the saved document grid, with normal bitmap premultiplication precision.
+- B36–B39 and B41: closed solid amber versus open outline locks, cog glyph,
+  edge-inset-aware card sizing with a fixed header and scrolling content,
+  separate rounded capsule scroll containers, and an upper Canvas tools
+  popup for Crop, Resize and Bounds. File actions group under the folder
+  icon. Fit reserves the capsule margins; ordinary overlay and immersive
+  changes leave the viewport alone. Layer-only transforms stay in Layers.
+- B40: separate persistent eyedropper distance/direction and sample size.
+  Composite samples use the document grid; individual layers use the inverse
+  transformed source grid. Valid sample centers must be within the current
+  canvas, transparent samples contribute no weight, and remaining RGB is
+  alpha-weighted and rounded to nearest integer. The highlighted region
+  matches the chosen source grid, including its transform. Release commits
+  the opaque RGB and returns to Pencil. Drawing offset and history remain
+  independent.
+- B42: ten opaque presets. A tap applies a preset; HSV sliders or exact RGB
+  hex entry update the preview, Apply commits it, and Close discards an
+  unapplied colour. Holding a preset stores the preview into that slot in
+  preferences. Overrides are shared by projects. Active colour is saved
+  in the workspace. No colour selection creates a drawing-history edit.
+- Tokebako workflow: direct shell inspection, implementation, regression
+  checks and release work. One narrow Luna/low CLI relay attempted to hand
+  ColourPanel.kt to the configured worker. The CLI reported the project
+  configuration untrusted and the role unavailable (unknown agent_type),
+  with no delegated changes. It reported 20,192 tokens. No retry or alternate
+  agent was used; the colour panel was implemented directly. Configuration
+  remained unchanged. No Astra escalation was necessary.
+- API 35 isolated emulator: original 15 tests passed after persistence
+  implementation, 16 with archive round-trip and revision coverage, 16 after
+  GUI changes, 17 with alpha-weighted area sampling, and 18 with colour
+  panel coverage. Final debug build and lint passed (warnings remain).
+  Actual SAF smoke check opened the supplied A.png, created a project,
+  reopened the project, drew a stroke, overwrote the same file without a
+  picker, verified separate photo/ink PNGs inside the archive, and used
+  Save As to create another file. Android may append a provider-specific
+  suffix when using a duplicate filename. Settings header and scroll body
+  were inspected on the 1080 × 2400 emulator in both orientations.
+- Physical-device testing remains pending by owner request, including
+  keyboard/insets across Android versions, lock/cog legibility, gesture
+  ergonomics, palette overrides and large-document memory. No continuous
+  autosave or off-canvas backup is included. Retain the previous Pixel
+  installation until the next hands-on pass.
+- Debug prerelease 0.3.0-rc.1, versionCode 4, API 28–36. APK Signature
+  Scheme v2 verification passed. SHA-256
+  d2449caf17407b49f8220989a776beb842200c92590389113e6b046bbd9a30cd.
