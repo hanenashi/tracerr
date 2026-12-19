@@ -501,9 +501,7 @@ class MainActivity : Activity() {
         )
         runFileOperation(
             operation = {
-                val isProject = contentResolver.openInputStream(uri)?.use {
-                    it.read() == 0x50 && it.read() == 0x4b && it.read() == 3 && it.read() == 4
-                } == true
+                val isProject = ProjectFile.matches(contentResolver, uri)
                 if (isProject) ProjectFile.open(contentResolver, uri, cacheDir) to true
                 else OpenProject(DrawingDocument.open(contentResolver, uri, defaults), ProjectWorkspace()) to false
             },

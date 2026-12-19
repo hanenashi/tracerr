@@ -285,3 +285,37 @@
   GitHub Pages uses main /docs; the APK is linked from its existing
   checksum-verified release. Direct implementation and verification under
   Tokebako, with no delegated work or model escalation.
+
+## 2026-12-20 — M3 reliability passes, rc.2
+
+- No new product milestone or open issue was present. Continued the existing
+  M3 acceptance checks with three narrow passes.
+- Project saving now preflights the aggregate raster snapshot memory and
+  canvas dimensions against the reader's limits before rendering or touching
+  the destination. Failed reads recycle any decoded partial layer stack.
+  A transformed/cropped round-trip test compares actual composited pixels
+  and restores a known viewport point, colour and tool. An oversized
+  snapshot regression checks that an existing destination survives failure.
+- Pencil/eraser offset distance and direction now persist independently of
+  the picker defaults. Long-press picker source/size controls consistently
+  activate the eyedropper and show the selected source. Hex input requires
+  six ASCII RGB digits; an invalid long-press override remains consumed
+  without applying or changing the slot.
+- Project identity now checks declared MIME, filename extension and ZIP
+  signature. A corrupted file named .tracerr is treated as a damaged project;
+  archives with generic provider filenames still open. Existing PNG imports
+  remain supported.
+- Direct implementation and shell/Gradle/emulator checks under Tokebako;
+  no delegation or stronger-model escalation. API 35 tests passed 20 after
+  persistence checks, 21 after settings/colour changes and 22 with project
+  type identification. Final debug build and lint passed. No handset
+  installation, autosave, history persistence or new painting scope.
+- APK 0.3.0-rc.2, versionCode 5, v2 signature verified with the same signing
+  certificate as rc.1. SHA-256
+  6b3ac5d7c2763de314c61123b1ee9fdd9649a9c3d8ab57c7ec925059f23b650e.
+- Final APK SAF smoke check: empty-canvas Open cancellation, dirty
+  replacement Cancel, cancelled Save As, failed replacement with a
+  deliberately corrupted project, and successful dirty Save followed by
+  Open. The original document and dirty state survived the cancelled and
+  failed operations; successful Save cleared the checkpoint warning.
+  The Czech Pages download link tracks rc.2.

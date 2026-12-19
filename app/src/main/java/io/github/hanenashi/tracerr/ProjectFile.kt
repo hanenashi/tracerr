@@ -35,6 +35,27 @@ internal object ProjectFile {
     private const val MAX_ARCHIVE = 512L * 1024 * 1024
     const val MIME = "application/x-tracerr"
 
+    fun matches(resolver: ContentResolver, uri: Uri): Boolean {
+        if (resolver.getType(uri) == MIME) return true
+        val name = if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+            try {
+                resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+                }
+            } catch (_: UnsupportedOperationException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        } else uri.lastPathSegment
+        if (name?.endsWith(".tracerr", ignoreCase = true) == true) return true
+        // Providers may assign an unrelated MIME type or append a filename suffix.
+        return resolver.openInputStream(uri)?.use {
+            it.read() == 0x50 && it.read() == 0x4b && it.read() == 3 && it.read() == 4
+        } == true
+    }
+
     fun save(resolver: ContentResolver, uri: Uri, cache: File, doc: DrawingDocument, state: ProjectWorkspace) {
         val temporary = File.createTempFile("tracerr-save-", ".zip", cache)
         try {

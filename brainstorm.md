@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
 Updated: 2026-12-05
-Status: M1, M2 and B22–B31 are implemented in v0.2.0-rc.2 on the owner's Pixel. The authorized M3 passes B33–B42 are implemented in v0.3.0-rc.1 and emulator-tested; physical-device evaluation is deferred. No elaborate autosave/recovery system or movable toolbox is requested.
+Status: M1, M2 and B22–B31 are implemented in v0.2.0-rc.2 on the owner's Pixel. The authorized M3 passes B33–B42 are implemented in v0.3.0-rc.1 with reliability refinements in v0.3.0-rc.2; both are emulator-tested; physical-device evaluation is deferred. No elaborate autosave/recovery system or movable toolbox is requested.
 
 ## 1. Purpose
 

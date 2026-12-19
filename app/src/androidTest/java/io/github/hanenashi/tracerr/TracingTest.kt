@@ -156,6 +156,30 @@ class TracingTest {
     }
 
     @Test
+    fun projectIdentificationHandlesDamagedNamedFilesAndGenericProviderNames() = onUi { context ->
+        val named = File.createTempFile("damaged-", ".TRACERR", context.cacheDir)
+        val generic = File.createTempFile("archive-", ".bin", context.cacheDir)
+        val image = File.createTempFile("image-", ".png", context.cacheDir)
+        try {
+            named.writeText("damaged project header")
+            assertTrue(ProjectFile.matches(context.contentResolver, Uri.fromFile(named)))
+            assertTrue(runCatching { ProjectFile.read(named) }.isFailure)
+            ProjectFile.write(generic, reference(context), ProjectWorkspace())
+            assertTrue(ProjectFile.matches(context.contentResolver, Uri.fromFile(generic)))
+            image.outputStream().use {
+                val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                bitmap.recycle()
+            }
+            assertFalse(ProjectFile.matches(context.contentResolver, Uri.fromFile(image)))
+        } finally {
+            named.delete()
+            generic.delete()
+            image.delete()
+        }
+    }
+
+    @Test
     fun binaryRasterUndoAndRedoAcrossTileBoundaries() {
         val layer = RasterLayer(65, 65)
         val ink = 0xff4d3822.toInt()

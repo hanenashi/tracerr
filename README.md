@@ -47,7 +47,8 @@ With only your intended test handset or emulator available to ADB, run:
   original photo, the active layer, or the visible composite. Release to
   confirm the highlighted pixel or 3 × 3 / 5 × 5 area average and return to
   Pencil. Sampling one layer ignores its lock, visibility, and display opacity.
-  Set the picker’s own offset distance and direction in Settings; area samples
+  Set the picker’s own offset distance and direction in Settings; these and
+  the pencil/eraser offset are remembered independently. Area samples
   average in-bounds, nontransparent pixels weighted by alpha.
 - Tap the pencil colour swatch for presets, hue/saturation/value controls, and
   exact RGB hex input. Apply a custom colour or tap a preset. Hold a preset
