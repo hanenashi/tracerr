@@ -28,6 +28,19 @@ internal class Viewport {
         update()
     }
 
+    fun restore(scale: Float, angle: Float, docX: Float, docY: Float, screenX: Float, screenY: Float) {
+        this.scale = scale
+        this.angle = angle
+        linear.setScale(scale, scale)
+        linear.postRotate(angle)
+        point[0] = docX
+        point[1] = docY
+        linear.mapPoints(point)
+        x = screenX - point[0]
+        y = screenY - point[1]
+        update()
+    }
+
     fun pan(dx: Float, dy: Float) {
         x += dx
         y += dy

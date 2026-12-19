@@ -169,6 +169,31 @@ internal class TracingView(
         invalidate()
     }
 
+    fun workspace(): ProjectWorkspace {
+        val doc = checkNotNull(document)
+        viewport.toDocument(width / 2f, height / 2f, documentPoint)
+        return ProjectWorkspace(
+            (scale / fitScale(doc)).coerceIn(.01f, 10000f), angle,
+            documentPoint[0] - doc.bounds.left, documentPoint[1] - doc.bounds.top, tool.name, color,
+        )
+    }
+
+    fun restoreWorkspace(state: ProjectWorkspace) {
+        val doc = document ?: return
+        color = state.color or 0xff000000.toInt()
+        tool = Tool.entries.firstOrNull { it.name == state.tool } ?: Tool.PENCIL
+        if (width > 0 && height > 0 && state.zoom.isFinite() && state.zoom > 0 &&
+            state.angle.isFinite() && state.centerX in -doc.width.toFloat()..2f * doc.width &&
+            state.centerY in -doc.height.toFloat()..2f * doc.height
+        ) {
+            val restoredScale = (fitScale(doc) * state.zoom).coerceIn(fitScale(doc) / 4f, maxOf(40f, fitScale(doc) * 8f))
+            viewport.restore(restoredScale, state.angle, state.centerX + doc.bounds.left,
+                state.centerY + doc.bounds.top, width / 2f, height / 2f)
+            onViewportChanged()
+        }
+        invalidate()
+    }
+
     fun open(doc: DrawingDocument) {
         cancelInteraction()
         document = doc

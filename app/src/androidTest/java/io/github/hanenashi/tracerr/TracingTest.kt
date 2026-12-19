@@ -27,6 +27,56 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class TracingTest {
     @Test
+    fun editableProjectRoundTripPreservesCurrentCanvasLayersAndHistoryBoundary() = onUi { context ->
+        val doc = reference(context)
+        val photo = checkNotNull(doc.importedPhoto)
+        val drawing = checkNotNull(doc.selected)
+        doc.setVisible(photo, false)
+        doc.rename(drawing, "Ink")
+        assertTrue(doc.beginStroke(30, 20, 1, Color.GREEN))
+        doc.finishStroke(true)
+        doc.setOpacity(drawing, 70)
+        doc.setLocked(drawing, true)
+        assertTrue(doc.crop(Rect(10, 10, 50, 35)))
+        val state = ProjectWorkspace(2f, 37f, 20f, 10f, "ERASER", Color.MAGENTA)
+        val file = File.createTempFile("project-", ".tracerr", context.cacheDir)
+        fun exportedPixels(document: DrawingDocument): IntArray {
+            val bitmap = Bitmap.createBitmap(document.width, document.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.translate(-document.bounds.left.toFloat(), -document.bounds.top.toFloat())
+            document.render(canvas, android.graphics.Paint(), exporting = true)
+            return bitmap.pixels()
+        }
+        try {
+            val revision = doc.revision
+            ProjectFile.save(context.contentResolver, Uri.fromFile(file), context.cacheDir, doc, state)
+            val loaded = ProjectFile.open(context.contentResolver, Uri.fromFile(file), context.cacheDir)
+            assertEquals(state, loaded.workspace)
+            assertEquals(40, loaded.document.width)
+            assertEquals(25, loaded.document.height)
+            assertEquals("Ink", loaded.document.selected?.name)
+            assertEquals(70, loaded.document.selected?.opacity)
+            assertTrue(loaded.document.selected?.locked == true)
+            assertFalse(checkNotNull(loaded.document.importedPhoto).visible)
+            assertFalse(checkNotNull(loaded.document.importedPhoto).exportIncluded)
+            assertArrayEquals(exportedPixels(doc), exportedPixels(loaded.document))
+            assertFalse(loaded.document.canUndo)
+            assertEquals(revision, doc.revision)
+            assertTrue(doc.canUndo)
+            doc.undo()
+            assertTrue(doc.revision != revision)
+            doc.redo()
+            assertEquals(revision, doc.revision)
+            ProjectFile.save(context.contentResolver, Uri.fromFile(file), context.cacheDir, doc, state.copy(color = Color.BLUE))
+            assertEquals(Color.BLUE, ProjectFile.open(context.contentResolver, Uri.fromFile(file), context.cacheDir).workspace.color)
+            file.writeText("invalid")
+            assertTrue(runCatching { ProjectFile.read(file) }.isFailure)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun binaryRasterUndoAndRedoAcrossTileBoundaries() {
         val layer = RasterLayer(65, 65)
         val ink = 0xff4d3822.toInt()

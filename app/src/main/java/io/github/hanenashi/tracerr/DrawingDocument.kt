@@ -79,6 +79,7 @@ internal class DrawingDocument private constructor(
         private set
     private var stroke: ActiveStroke? = null
 
+    val revision get() = history.revision
     val canUndo get() = history.canUndo
     val canRedo get() = history.canRedo
 
@@ -425,7 +426,7 @@ internal class DrawingDocument private constructor(
 
     private fun opacityByte(layer: DrawingLayer) = (layer.opacity * 255 + 50) / 100
 
-    private fun renderLayer(canvas: Canvas, raster: RasterLayer, placement: LayerPlacement, paint: Paint) {
+    internal fun renderLayer(canvas: Canvas, raster: RasterLayer, placement: LayerPlacement, paint: Paint) {
         val bitmap = raster.content ?: return
         if (placement.pixelAligned) {
             canvas.drawBitmap(bitmap, placement.x, placement.y, paint)
@@ -471,6 +472,18 @@ internal class DrawingDocument private constructor(
         stack.sumOf { it.bytes } + history.bytes + bytes <= Runtime.getRuntime().maxMemory() * 4 / 5
 
     companion object {
+        fun restore(width: Int, height: Int, layers: List<DrawingLayer>, selectedIndex: Int, photoIndex: Int): DrawingDocument {
+            val doc = DrawingDocument(width, height, DrawingLayer("Empty", RasterLayer(width, height)), ImportDefaults(addDrawingLayer = false))
+            doc.stack.clear()
+            doc.stack.addAll(layers)
+            doc.selected = layers.getOrNull(selectedIndex)
+            doc.importedIdentity = java.lang.ref.WeakReference(layers.getOrNull(photoIndex))
+            doc.layerNumber = maxOf(layers.size, layers.maxOfOrNull {
+                it.name.removePrefix("Layer ").toIntOrNull() ?: 0
+            } ?: 0)
+            return doc
+        }
+
         fun open(resolver: ContentResolver, uri: Uri, defaults: ImportDefaults = ImportDefaults()): DrawingDocument {
             val budget = minOf(16_000_000L, Runtime.getRuntime().maxMemory() / 16)
             val source = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->

@@ -71,6 +71,10 @@ class MainActivity : Activity() {
 
     private val swatchColor = GradientDrawable()
     private var busy = false
+    private var pickerOpen = false
+    private var projectUri: Uri? = null
+    private var savedRevision = 0L
+    private var afterSave: (() -> Unit)? = null
     private var unregisterBack: (() -> Unit)? = null
     private val preferences by lazy { getSharedPreferences("tracing", MODE_PRIVATE) }
 
@@ -85,7 +89,7 @@ class MainActivity : Activity() {
             immersiveTap = preferences.getBoolean("immersiveTap", true)
         }
         empty = TextView(this).apply {
-            text = "Open a photo to start tracing"
+            text = "Open a photo or TRACERR project"
             setTextColor(0xffe1e5e9.toInt())
             textSize = 17f
             gravity = Gravity.CENTER
@@ -94,10 +98,10 @@ class MainActivity : Activity() {
         }
         val stage = FrameLayout(this).apply {
             addView(canvas, FrameLayout.LayoutParams(-1, -1))
-            addView(empty, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            addView(empty, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         }
         val top = toolbar().also { topBar = it }
-        open = top.iconButton(ToolbarIcon.Glyph.OPEN, "Open reference photo", ::choosePhoto)
+        open = top.iconButton(ToolbarIcon.Glyph.OPEN, "File actions", ::showFileMenu)
         export = top.iconButton(ToolbarIcon.Glyph.EXPORT, "Export transparent PNG", ::chooseExport)
         undo = top.iconButton(ToolbarIcon.Glyph.UNDO, "Undo edit", canvas::undo)
         redo = top.iconButton(ToolbarIcon.Glyph.REDO, "Redo edit", canvas::redo)
@@ -312,24 +316,70 @@ class MainActivity : Activity() {
         panelHost.visibility = View.GONE
     }
 
-    private fun choosePhoto() {
-        if (busy) return
-        if (canvas.document != null) {
-            AlertDialog.Builder(this)
-                .setMessage("Replace the current photo and drawing?")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Open photo") { _, _ -> launchPhotoPicker() }
-                .show()
-        } else {
-            launchPhotoPicker()
+    private fun showFileMenu() {
+        if (canvas.document == null) {
+            choosePhoto()
+            return
+        }
+        PopupMenu(this, open).apply {
+            menu.add("Open photo or project").setOnMenuItemClickListener { choosePhoto(); true }
+            menu.add("Save project").setOnMenuItemClickListener { chooseSave(); true }
+            menu.add("Save project as…").setOnMenuItemClickListener { chooseSave(true); true }
+            menu.add("Export transparent PNG").setOnMenuItemClickListener { chooseExport(); true }
+            show()
         }
     }
+
+    private fun confirmReplacement(action: () -> Unit) {
+        if (busy || pickerOpen) return
+        if (canvas.document?.revision == null || canvas.document?.revision == savedRevision) {
+            action()
+            return
+        }
+        AlertDialog.Builder(this).setMessage("Save changes to this project?")
+            .setPositiveButton("Save") { _, _ -> chooseSave(continuation = action) }
+            .setNegativeButton("Don't save") { _, _ -> action() }
+            .setNeutralButton("Cancel", null).show()
+    }
+
+    private fun choosePhoto() = confirmReplacement(::launchPhotoPicker)
 
     private fun launchPhotoPicker() {
         launchPicker(OPEN_PHOTO, Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", ProjectFile.MIME, "application/zip", "application/octet-stream"))
         })
+    }
+
+    private fun chooseSave(saveAs: Boolean = false, continuation: (() -> Unit)? = null) {
+        if (busy || pickerOpen || canvas.document == null) return
+        afterSave = continuation
+        val current = projectUri
+        if (!saveAs && current != null) saveProject(current)
+        else launchPicker(SAVE_PROJECT, Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = ProjectFile.MIME
+            putExtra(Intent.EXTRA_TITLE, "drawing.tracerr")
+        })
+    }
+
+    private fun saveProject(uri: Uri) {
+        val doc = canvas.document ?: return
+        val state = canvas.workspace()
+        runFileOperation(
+            operation = { ProjectFile.save(contentResolver, uri, cacheDir, doc, state) },
+            onSuccess = {
+                projectUri = uri
+                savedRevision = doc.revision
+                notify("Project saved")
+                val continuation = afterSave
+                afterSave = null
+                continuation?.invoke()
+            },
+            failure = "Could not save the project.",
+            onFailure = { afterSave = null },
+        )
     }
 
     private fun chooseExport() {
@@ -342,10 +392,14 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun launchPicker(request: Int, intent: Intent) {
+        if (busy || pickerOpen) return
         try {
             canvas.cancelInteraction()
+            pickerOpen = true
             startActivityForResult(intent, request)
         } catch (_: android.content.ActivityNotFoundException) {
+            pickerOpen = false
+            afterSave = null
             notify("Android’s file picker is unavailable.")
         }
     }
@@ -353,11 +407,22 @@ class MainActivity : Activity() {
     @Deprecated("Result handling for the platform document picker.")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
-        if (result != RESULT_OK || busy) return
-        val uri = data?.data ?: return
+        pickerOpen = false
+        if (result != RESULT_OK || busy || data?.data == null) {
+            afterSave = null
+            return
+        }
+        val uri = data.data ?: return
+        if (request != EXPORT_PNG) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, data.flags and
+                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+            } catch (_: SecurityException) { /* Temporary grant is still usable. */ }
+        }
         when (request) {
             OPEN_PHOTO -> openDocument(uri)
             EXPORT_PNG -> saveDocument(uri)
+            SAVE_PROJECT -> saveProject(uri)
         }
     }
 
@@ -369,12 +434,21 @@ class MainActivity : Activity() {
             addDrawingLayer = preferences.getBoolean("addDrawingLayer", true),
         )
         runFileOperation(
-            operation = { DrawingDocument.open(contentResolver, uri, defaults) },
-            onSuccess = {
-                canvas.open(it)
-                selectTool(TracingView.Tool.PENCIL)
+            operation = {
+                val isProject = contentResolver.openInputStream(uri)?.use {
+                    it.read() == 0x50 && it.read() == 0x4b && it.read() == 3 && it.read() == 4
+                } == true
+                if (isProject) ProjectFile.open(contentResolver, uri, cacheDir) to true
+                else OpenProject(DrawingDocument.open(contentResolver, uri, defaults), ProjectWorkspace()) to false
             },
-            failure = "Could not open the image.",
+            onSuccess = { (opened, isProject) ->
+                canvas.open(opened.document)
+                if (isProject) canvas.restoreWorkspace(opened.workspace)
+                else selectTool(TracingView.Tool.PENCIL)
+                projectUri = if (isProject) uri else null
+                savedRevision = opened.document.revision
+            },
+            failure = "Could not open the photo or project.",
         )
     }
 
@@ -387,7 +461,7 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun <T> runFileOperation(operation: () -> T, onSuccess: (T) -> Unit, failure: String) {
+    private fun <T> runFileOperation(operation: () -> T, onSuccess: (T) -> Unit, failure: String, onFailure: () -> Unit = {}) {
         busy = true
         canvas.cancelInteraction()
         refresh()
@@ -403,6 +477,7 @@ class MainActivity : Activity() {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 busy = false
                 result.fold(onSuccess) { error ->
+                    onFailure()
                     notify((error as? java.io.IOException)?.message ?: failure)
                 }
                 refresh()
@@ -906,7 +981,7 @@ class MainActivity : Activity() {
         val active = doc != null && !busy
         canvas.isEnabled = active
         empty.isEnabled = !busy
-        empty.text = if (busy) "Opening photo…" else "Open a photo to start tracing"
+        empty.text = if (busy) "Opening photo…" else "Open a photo or TRACERR project"
         empty.visibility = if (doc == null) View.VISIBLE else View.GONE
         val idle = !busy && canvas.edit == null
         open.isEnabled = idle
@@ -1055,11 +1130,7 @@ class MainActivity : Activity() {
             canvas.edit != null -> canvas.discardEdit()
             immersive -> toggleImmersive()
             busy -> Unit
-            canvas.document?.canUndo == true -> AlertDialog.Builder(this)
-                .setMessage("Leave TRACERR? The drawing stays in memory only while this editor is open.")
-                .setNegativeButton("Keep drawing", null)
-                .setPositiveButton("Leave") { _, _ -> finish() }.show()
-            else -> finish()
+            else -> confirmReplacement { finish() }
         }
     }
 
@@ -1084,5 +1155,6 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         private const val OPEN_PHOTO = 1
         private const val EXPORT_PNG = 2
+        private const val SAVE_PROJECT = 3
     }
 }
