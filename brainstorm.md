@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
 Updated: 2026-12-05
-Status: M1, M2 and the B22–B31 refinement pass are implemented in v0.2.0-rc.2, installed on the owner's Pixel. Hands-on feedback now defines M3: straightforward project persistence first (B33–B35), followed by targeted GUI and eyedropper refinements (B36–B41). The owner will explicitly authorize implementation. No elaborate autosave/recovery system or movable toolbox is requested.
+Status: M1, M2 and the B22–B31 refinement pass are implemented in v0.2.0-rc.2, installed on the owner's Pixel. Hands-on feedback now defines M3: straightforward project persistence first (B33–B35), followed by targeted GUI and colour refinements (B36–B42). The owner will explicitly authorize implementation. No elaborate autosave/recovery system or movable toolbox is requested.
 
 ## 1. Purpose
 
@@ -164,7 +164,7 @@ The implemented rc.2 GUI has icon-based Normal and Immersive modes, a fixed full
 
 The owner wants conventional Save/Open, not a complete editing archive. This supersedes the earlier autosave, source-asset preservation and crash-recovery proposals. Prioritize this before further UI tweaks.
 
-Use a portable `.tracerr` file, internally a ZIP containing JSON and individual lossless PNG layers:
+Editable project files must support reopening and continuing work with individually editable layers. Use a portable `.tracerr` file, internally a ZIP containing JSON and individual lossless PNG layers:
 
     portrait.tracerr
       project.json
@@ -230,11 +230,11 @@ Confirmed direction: unified ordinary raster layers with individual locking, con
 
 ### M2 refinement pass — editing ergonomics and canvas-first GUI (implemented)
 
-B22–B31 implemented in v0.2.0-rc.2, with 15 passing emulator instrumentation tests reported in development.md. Real-phone feedback motivates B36–B41. B32 as a separate movable toolbox remains deferred, superseded for current purposes by the fixed floating capsules in B38.
+B22–B31 implemented in v0.2.0-rc.2, with 15 passing emulator instrumentation tests reported in development.md. Real-phone feedback and the owner’s colour-control request motivate B36–B42. B32 as a separate movable toolbox remains deferred, superseded for current purposes by the fixed floating capsules in B38.
 
 ### M3 — simple persistence, then targeted GUI fixes
 
-Next authorized pass: implement B33–B35 (manual save/load, workspace restore and empty-canvas Open) first. Verify saving and reopening before proceeding to B36–B41 (lock glyphs, clipped settings overlay, floating capsule bars, direct access to canvas tools, eyedropper offset and area sampling, recognizable Settings icon). No continuous autosave, recovery browser, full-history persistence or other deferred features. See sections 7 and 9c.
+Next authorized pass: implement B33–B35 (manual save/load, workspace restore and empty-canvas Open) first. Verify saving and reopening before proceeding to B36–B42 (lock glyphs, clipped settings overlay, floating capsule bars, direct access to canvas tools, eyedropper offset and area sampling, recognizable Settings icon, and colour presets and custom colours). No continuous autosave, recovery browser, full-history persistence or other deferred features. See sections 7 and 9c.
 
 ### Acceptance checks for M1 (retain as regression checks)
 
@@ -360,6 +360,7 @@ Retain all nine M2 instrumentation tests and earlier pixel-integrity checks. Add
 | B39 | Dedicated canvas tools icon/menu | GUI refinement |
 | B40 | Independent eyedropper offset and exact/area sampling cursor | Tool refinement |
 | B41 | Recognizable cogwheel Settings glyph | GUI fix |
+| B42 | Colour presets, editable swatches and simple custom colour selection | Tool refinement |
 
 ### B33–B35 — Persistence and empty canvas
 
@@ -420,6 +421,16 @@ The owner requests a dedicated offset for the eyedropper and a visible, precise 
 
 The present radial-spoke glyph resembles a sun/brightness control rather than Settings. Replace it with a conventional cogwheel with unmistakable broad gear teeth and a hollow center, using the existing monochrome icon family. Check readability at actual toolbar size. Retain its existing action, touch target and accessible Settings label; do not change the underlying settings behavior.
 
+### B42 — Colour presets and custom colours
+
+Make the current drawing-colour swatch an entry point to a compact colour panel.
+
+- Provide a small set of common opaque sRGB presets, including black, white, greys and basic colours. Tap a swatch to select it.
+- Allow each preset slot to be overridden with a custom colour. Keep the override in app preferences so frequently used colours remain available across projects.
+- Offer a simple custom colour picker with a hue control, saturation/value selection and a live swatch. Allow exact RGB hex entry for known colours. Apply or cancel without altering artwork.
+- Keep the active drawing colour synchronized with the pencil preview and eyedropper. Selecting or sampling a colour changes the current colour without creating an undo entry or recolouring existing pixels.
+- Save and restore the active drawing colour with the editable project (section 7). Keep preset overrides reusable across projects. Use the existing overlay approach so opening the colour panel preserves the viewport and consumes its own touches.
+
 ### M3 acceptance and regression checks
 
 Retain all 15 rc.2 instrumentation tests and relevant M1/M2 behavior. Add focused checks for:
@@ -433,11 +444,12 @@ Retain all 15 rc.2 instrumentation tests and relevant M1/M2 behavior. Add focuse
 - Top/bottom floating capsules and canvas-tools popup respect insets, maintain useful touch targets and preserve a known canvas point's screen position when toggled. Crop/resize/bounds route to the existing operations.
 - Picker offset remains independent of the drawing offset; verify exact and area samples against known test pixels, including edges, alpha, locked/hidden source layers and composite mode. Confirm cursor and loupe match the sampled footprint at different zooms, angles and layer transforms; no unwanted selection on cancel or navigation.
 - The Settings glyph reads as a gear, not a sun, at handset toolbar size; preserves existing settings access.
+- Pick a preset, choose an arbitrary custom colour, enter an exact hex value and override a preset slot. Verify cancellation, persistence of custom presets, restoration of the active project colour, and exact opaque pencil output. Confirm the colour panel preserves the artwork position and creates no undo entry.
 - Run build, lint, relevant automated tests and emulator smoke checks; clearly distinguish actual device tests from pending handset checks. Publish a tested APK only when the next pass is authorized.
 
 ## 10. CLI handoff
 
-Read this file, AGENTS.md and development.md before planning implementation. M2 v0.2.0-rc.2 is the working baseline; do not restart it. When authorized, implement B33–B35 first, then B36–B41. Retain the existing project-local agent configuration. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. M2 v0.2.0-rc.2 is the working baseline; do not restart it. When authorized, implement B33–B35 first, then B36–B42. Retain the existing project-local agent configuration. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 
