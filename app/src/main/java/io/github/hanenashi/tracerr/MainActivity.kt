@@ -131,11 +131,14 @@ class MainActivity : Activity() {
         undo = top.iconButton(ToolbarIcon.Glyph.UNDO, "Undo edit", canvas::undo)
         redo = top.iconButton(ToolbarIcon.Glyph.REDO, "Redo edit", canvas::redo)
         photo = top.iconButton(ToolbarIcon.Glyph.PHOTO, "Toggle reference photo") {
-            canvas.document?.let { doc ->
+            if (canvas.fullPhotoInspection) {
+                endPhotoComparison()
+            } else canvas.document?.let { doc ->
                 doc.importedPhoto?.let { doc.setVisible(it, !it.visible) }
                 updateDocument()
             }
         }
+        enablePhotoComparison()
         layers = top.iconButton(ToolbarIcon.Glyph.LAYERS, "Show layers", ::showLayers)
         settings = top.iconButton(ToolbarIcon.Glyph.SETTINGS, "Tracing settings", ::showSettings)
         immersiveButton = top.iconButton(ToolbarIcon.Glyph.IMMERSIVE, "Enter immersive mode", ::toggleImmersive)
@@ -340,6 +343,52 @@ class MainActivity : Activity() {
         bottomScroll.visibility = if (!immersive && !editing) View.VISIBLE else View.GONE
         editBar.visibility = if (editing) View.VISIBLE else View.GONE
         restoreButton.visibility = if (immersive) View.VISIBLE else View.GONE
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun enablePhotoComparison() {
+        var consumed = false
+        photo.setOnLongClickListener {
+            canvas.document?.importedPhoto?.let {
+                consumed = true
+                canvas.inspect(it, fullOpacity = true)
+                refresh()
+            }
+            true
+        }
+        photo.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    consumed = false
+                    view.parent.requestDisallowInterceptTouchEvent(true)
+                    false
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    consumed = true
+                    view.cancelLongPress()
+                    view.isPressed = false
+                    endPhotoComparison()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (consumed || canvas.fullPhotoInspection) {
+                        view.cancelLongPress()
+                        view.isPressed = false
+                        endPhotoComparison()
+                        consumed = false
+                        true
+                    } else false
+                }
+                else -> consumed
+            }
+        }
+    }
+
+    private fun endPhotoComparison() {
+        if (canvas.fullPhotoInspection) {
+            canvas.endInspection()
+            refresh()
+        }
     }
 
     private fun showPanel(title: String, content: View, scrolling: Boolean = true, heightDp: Int = 500) {
@@ -1256,11 +1305,11 @@ class MainActivity : Activity() {
     private fun refresh() {
         val doc = canvas.document
         val active = doc != null && !busy
-        canvas.isEnabled = active
+        canvas.isEnabled = active && !canvas.fullPhotoInspection
         empty.isEnabled = !busy
         emptyHint.text = if (busy) "Opening…" else "Tap to open a photo or project"
         empty.visibility = if (doc == null) View.VISIBLE else View.GONE
-        val idle = !busy && canvas.edit == null
+        val idle = !busy && canvas.edit == null && !canvas.fullPhotoInspection
         open.isEnabled = idle
         canvasTools.isEnabled = active && idle
         undo.isEnabled = active && idle && doc?.canUndo == true
@@ -1286,8 +1335,10 @@ class MainActivity : Activity() {
             EyedropperLoupe.Source.COMPOSITE -> "Visible"
         }) + " ${canvas.pickerSize}×${canvas.pickerSize}")
         refreshChrome()
-        photo.isEnabled = active && idle && doc?.importedPhoto != null
-        photo.mark(doc?.importedPhoto?.visible == true)
+        photo.isEnabled = active && canvas.edit == null && doc?.importedPhoto != null
+        photo.mark(canvas.fullPhotoInspection || doc?.importedPhoto?.visible == true)
+        photo.contentDescription = if (canvas.fullPhotoInspection) "Original photo comparison · release or tap to exit" else "Toggle reference photo"
+        photo.tooltipText = "Tap to toggle photo · hold for original comparison"
         pencil.mark(canvas.tool == TracingView.Tool.PENCIL)
         eraser.mark(canvas.tool == TracingView.Tool.ERASER)
         picker.mark(canvas.tool == TracingView.Tool.EYEDROPPER)
@@ -1425,6 +1476,7 @@ class MainActivity : Activity() {
 
     private fun handleBack() {
         when {
+            canvas.fullPhotoInspection -> endPhotoComparison()
             panel != null -> closePanel()
             canvas.edit != null -> canvas.discardEdit()
             immersive -> toggleImmersive()
@@ -1439,6 +1491,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         canvas.cancelInteraction()
+        endPhotoComparison()
         super.onPause()
     }
 

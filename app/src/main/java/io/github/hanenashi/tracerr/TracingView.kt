@@ -35,6 +35,10 @@ internal class TracingView(
 
     var document: DrawingDocument? = null
         private set
+    var inspectionLayer: DrawingLayer? = null
+        private set
+    var fullPhotoInspection = false
+        private set
     var tool = Tool.PENCIL
         set(value) {
             field = value
@@ -208,8 +212,23 @@ internal class TracingView(
         invalidate()
     }
 
+    fun inspect(layer: DrawingLayer, fullOpacity: Boolean = false) {
+        if (layer !in (document?.layers ?: return)) return
+        cancelInteraction()
+        inspectionLayer = layer
+        fullPhotoInspection = fullOpacity
+        invalidate()
+    }
+
+    fun endInspection() {
+        inspectionLayer = null
+        fullPhotoInspection = false
+        invalidate()
+    }
+
     fun open(doc: DrawingDocument) {
         cancelInteraction()
+        endInspection()
         document = doc
         hasLastBrushPoint = false
         brushPreview = null
@@ -329,11 +348,17 @@ internal class TracingView(
         clip.transform(viewport.matrix)
         val saved = canvas.save()
         canvas.clipPath(clip)
-        val showPhoto = doc.importedPhoto?.let { it.visible && it.opacity > 0 } == true
+        val inspected = inspectionLayer?.takeIf { it in doc.layers }
+        val showPhoto = if (inspected != null) inspected === doc.importedPhoto else
+            doc.importedPhoto?.let { it.visible && it.opacity > 0 } == true
         if (showPhoto) canvas.drawColor(Color.WHITE) else canvas.drawPaint(checkerPaint)
         canvas.concat(viewport.matrix)
         val transform = edit as? CanvasEdit.Transform
-        doc.render(canvas, bitmapPaint, previewLayer = transform?.layer, previewPlacement = transform?.placement)
+        if (inspected != null) {
+            bitmapPaint.alpha = if (fullPhotoInspection) 255 else (inspected.opacity * 255 + 50) / 100
+            doc.renderLayer(canvas, inspected.raster, inspected.placement, bitmapPaint)
+            bitmapPaint.alpha = 255
+        } else doc.render(canvas, bitmapPaint, previewLayer = transform?.layer, previewPlacement = transform?.placement)
         val crop = edit as? CanvasEdit.Crop
         if (crop != null) {
             val shade = canvas.save()
@@ -376,6 +401,7 @@ internal class TracingView(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val doc = document ?: return false
+        if (inspectionLayer != null) return true
         if (!isEnabled) return false
         if (brushPreview != null) return true
         if (event.actionMasked != MotionEvent.ACTION_DOWN) shortcut.observe(event)
@@ -474,7 +500,7 @@ internal class TracingView(
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
-        if (document != null && isEnabled && edit == null &&
+        if (document != null && isEnabled && inspectionLayer == null && edit == null &&
             (event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS ||
                 event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER)
         ) {

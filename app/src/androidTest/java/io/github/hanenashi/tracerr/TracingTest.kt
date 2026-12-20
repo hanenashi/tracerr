@@ -961,6 +961,37 @@ class TracingTest {
     }
 
     @Test
+    fun originalPhotoInspectionChangesOnlyDisplay() = onUi { context ->
+        val doc = reference(context)
+        val photo = checkNotNull(doc.importedPhoto)
+        val view = TracingView(context).apply { layout(0, 0, 360, 360); open(doc); rotateTo(37f) }
+        val drawing = checkNotNull(doc.selected)
+        assertTrue(doc.beginStroke(30, 20, 1, Color.RED))
+        doc.finishStroke(true)
+        doc.setVisible(photo, false)
+        val revision = doc.revision
+        val anchor = floatArrayOf(30.5f, 20.5f).also(view::documentToScreen)
+        fun render(): IntArray {
+            val frame = Bitmap.createBitmap(360, 360, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(frame))
+            return frame.pixels().also { frame.recycle() }
+        }
+        val before = render()
+        view.inspect(photo, true)
+        val inspected = render()
+        assertTrue(inspected.any { it == REFERENCE_COLOUR })
+        assertFalse(inspected.any { it == Color.RED })
+        tap(view, anchor[0], anchor[1])
+        assertEquals(revision, doc.revision)
+        assertFalse(photo.visible)
+        assertEquals(20, photo.opacity)
+        assertEquals(drawing, doc.selected)
+        view.endInspection()
+        assertArrayEquals(before, render())
+        assertArrayEquals(anchor, floatArrayOf(30.5f, 20.5f).also(view::documentToScreen), .001f)
+    }
+
+    @Test
     fun recentColoursStayDistinctBoundedAndPersistPreviousSwap() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("recent-test", Context.MODE_PRIVATE)
