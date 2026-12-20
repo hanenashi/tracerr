@@ -108,7 +108,10 @@ internal class DrawingDocument private constructor(
         val index = stack.indexOf(layer)
         if (index < 0 || stroke != null || !hasMemoryFor(layer.bytes + 4L * width * height)) return false
         val copy = try {
-            layer.raster.content?.let { checkNotNull(it.copy(Bitmap.Config.ARGB_8888, true)).apply { density = Bitmap.DENSITY_NONE } }
+            layer.raster.content?.let {
+                val bitmap = it.copy(Bitmap.Config.ARGB_8888, true) ?: return false
+                bitmap.apply { density = Bitmap.DENSITY_NONE }
+            }
         } catch (_: OutOfMemoryError) {
             return false
         }

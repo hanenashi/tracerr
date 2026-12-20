@@ -55,7 +55,9 @@ With only your intended test handset or emulator available to ADB, run:
   eight actual source colours; regenerate it after cropping or moving the
   base photo. Personal presets stay separate. Tap **Custom colour…**, set
   HSV or hex, then Apply colour, Cancel, or return to Presets to hold a
-  personal slot and save the preview for future projects.
+  personal slot and save the preview for future projects. Recent colours remember
+  the eight most recently applied distinct colours across projects. Hold the
+  toolbar colour swatch to switch to the previous colour.
 
 ## Gestures and controls
 
@@ -70,7 +72,8 @@ With only your intended test handset or emulator available to ADB, run:
   **four** toggles the interface. These shortcuts fire on the last release.
   An unfinished stroke takes precedence over the tap shortcuts. Undo and
   Redo are also available from the toolbar. Tap shortcuts can be disabled in
-  Settings.
+  Settings. Enable **Pixel grid** under Gestures to see document-pixel edges
+  when one pixel spans at least ten screen pixels. The grid defaults to off.
 - Enter Immersive mode with the toolbar's corner icon or a four-finger tap.
   Use **Restore controls**, a four-finger tap, or Android Back to return.
   Toolbars and panels overlay the canvas and preserve its viewport. Android
@@ -81,7 +84,12 @@ With only your intended test handset or emulator available to ADB, run:
 
 - Open **Layers** to select, rename, add, clear, delete, reorder, show, lock,
   and set opacity for layers. Individual pixel edits require an unlocked
-  layer. The photo shortcut toggles the original photo's visibility.
+  layer. Tap the photo shortcut to toggle visibility, or hold to compare the
+  original photo at full opacity. Release restores the tracing display.
+- Hold a layer eye in Layers to inspect only that layer; hold again, use
+  Exit solo, or close the panel to restore the display. Choose **Duplicate
+  layer** from the layer's More actions to create an independent copy above
+  it, including its lock, visibility, opacity and PNG inclusion.
 - **Merge down** combines a selected layer with the one below it using Normal
   compositing. Both must be visible and unlocked, with the same **Include
   in PNG** setting. The result uses 100% layer opacity, with both original
@@ -99,7 +107,10 @@ With only your intended test handset or emulator available to ADB, run:
   uses nearest-neighbour resampling across all layers, including locked
   layers and retained off-canvas content, and can be undone.
 - **Bucket fill** in the lower tool bar fills a connected exact-colour region
-  on the selected visible, unlocked layer when you release the finger. Tap
+  on the selected visible, unlocked layer when you release the finger. Hold
+  or drag to see the exact region preview first. A second finger cancels
+  the preview. If calculation is still pending at release, the fill finishes
+  in the background. Tap
   **Gap** or hold the bucket icon for settings, or drag the Gap readout
   horizontally to adjust the gap directly. Choose Selected layer for
   ordinary fill or Visible drawing layers for boundaries on other visible
@@ -138,7 +149,12 @@ Android document provider. Provider-dependent overwrite failures are reported.
 
 ## Real-device acceptance
 
-The owner tested M3 on Teneichan (Pixel 10a, Android 17). The latest B43–B46 release awaits hands-on validation.
+The owner tested M3 on Teneichan (Pixel 10a, Android 17). The owner confirmed B47 gap adjustment works. The B48–B52 release awaits
+physical-device validation.
+
+- Try the recent-colour shortcuts, hold-to-compare photo, solo and duplicate
+  layers. Check live bucket preview latency with large photos and the pixel
+  grid during high-zoom rotation. Selection (B53) is deferred.
 
 - Save, reopen, overwrite, Save As, and export via the device document picker;
   test dirty-document prompts and cancelled operations.

@@ -565,7 +565,9 @@ Retain all 22 v0.3.0-rc.2 tests, M1–M3 pixel integrity, project save/load reli
   tolerance remain future interaction options. Large or very complex fills
   may fail safely under the current allocation limit.
 
-## 9f. Next usability pass — B48–B53 (2026-12-21)
+## 9f. Usability pass — B48–B53 (2026-12-21)
+
+B48–B52 implemented in v0.6.0-rc.1; owner handset evaluation pending. B53 remains deferred by the owner. See development.md for implementation choices and validation.
 
 Baseline: v0.5.0-rc.2, versionCode 9, all 36 API 35 instrumentation tests passing. The owner agreed to record the following usability ideas after reviewing established mobile drawing apps. Physical handset feedback still takes precedence; this is a focused refinement of manual tracing, not a general-purpose painting roadmap.
 
@@ -638,7 +640,7 @@ The next possible major capability, to be planned after the small workflow refin
 
 ## 10. CLI handoff
 
-Read this file, AGENTS.md and development.md before planning implementation. v0.5.0-rc.2 is the current working baseline, with B43–B47 implemented in sections 9d–9e and 36 passing tests. Retain all B22–B47 functionality. When authorized, scope the next usability pass to B48–B52 in section 9f; B53 selection is a separate larger proposal, not automatic implementation scope. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. v0.6.0-rc.1 implements B48–B52 in section 9f. Retain all B22–B52 functionality. B53 selection is a separate larger proposal deferred until explicitly authorized. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 

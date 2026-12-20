@@ -458,3 +458,51 @@
   Build, lint and APK signature verification passed.
 - APK versionCode 9, SHA-256
   3b5ec209c1fad555de9acfb1587ec74867a1a0196cc9baebba2f6a57b7ccc4cc.
+
+## v0.6.0-rc.1 — B48–B52 tracing workflow (2026-12-21)
+
+- The owner confirmed the drag-adjustable bucket gap and authorized the new
+  usability passes through B52. B53 selection remains deferred.
+- B48 (`e045e59`): eight distinct opaque recent colours in app-local
+  preferences, updated on applied colours and meaningful drawing/fill use.
+  Long-press the toolbar swatch to swap with the previous distinct colour.
+  Personal presets and project colour restoration remain independent.
+- B50 (`a8e9d89`): hold the photo shortcut to see the original alone at full
+  display opacity; release, Back, pause or interruption restores normal
+  compositing. Normal tap retains the visibility toggle. Inspection leaves
+  artwork, metadata, history and viewport unchanged.
+- B51 (`9efa041`): hold a layer eye for temporary solo, switch targets or
+  exit by repeating the gesture, Exit solo or dismissing Layers. Duplication
+  copies the editable raster and placement, inherits opacity, visibility,
+  lock and export flags, selects the copy above the original, and retains
+  only the original photo identity. Immutable straight-alpha source data can
+  be shared safely. Undo/redo restores the layer stack in one step.
+- B49 (`6f30a0c`): 55 ms coalescing/debounce with a single cancellable
+  background fill worker. Render the prepared replacement raster with actual
+  layer opacity and reuse it on release. Show working/unchanged feedback;
+  release can finish a pending computation. Seed/settings/revision checks
+  discard outdated candidates; multitouch cancels the aim. History and
+  document-changing controls are gated while background reads finish.
+  Allocation limits remain; if preview preparation fails, release can retry.
+  Large and complex fills may take longer than the gesture.
+- B52 (`26aad5b`): optional Settings → Gestures pixel grid, off by default,
+  enabled visually at 10 screen pixels per document pixel. Draw visible
+  document-edge segments with contrasting screen-thickness strokes and the
+  existing viewport transform. Grid is a canvas overlay only, suppressed
+  during crop, transform and inspection.
+- Direct Tokebako workflow for repository inspection, implementation,
+  deterministic builds, testing, docs and release. No delegation or stronger
+  model escalation. Incremental API 35 regression counts: 37, 38, 40, 41,
+  42 respectively. Existing 36 tests retained; new tests cover recent
+  colours, inspection rendering/restoration, duplicate independence and
+  round trip, exact candidate compositing, cancelled/changed seed and
+  release, grid threshold and rotated alignment. On-device touch ergonomics,
+  large-fill preview latency, solo visibility and grid readability remain
+  owner checks.
+- APK versionCode 10, v2 signature verified. SHA-256
+  052a025316a9d4f5beaf95e0d5a90613db00836701cf5d0b387600d862ebf265.
+- Final versioned debug APK: build, lint and all 42 API 35 tests passed.
+  Emulator UI opened the gap-demo project, held the bucket in the inner
+  region with gap 6, showed the exact red region and Bucket preview badge,
+  then released to commit the same region with Undo enabled. Updated the
+  Czech help screenshot with the live preview.
