@@ -29,11 +29,15 @@ internal class ColourPanel(
     private val sliders = ArrayList<SeekBar>()
     private val swatch = View(context)
     private val hex = EditText(context)
+    private val presetGroup = LinearLayout(context).apply { orientation = VERTICAL }
+    private val customGroup = LinearLayout(context).apply { orientation = VERTICAL; visibility = GONE }
 
     init {
         orientation = VERTICAL
         setPadding(dp(10), dp(4), dp(10), dp(10))
-        addView(TextView(context).apply { text = "Presets · hold a slot to replace it with the preview" })
+        addView(presetGroup)
+        addView(customGroup)
+        presetGroup.addView(TextView(context).apply { text = "Personal presets · hold to replace" })
         for (offset in presets.indices step 5) {
             val row = LinearLayout(context)
             for (index in offset until minOf(offset + 5, presets.size)) {
@@ -57,10 +61,14 @@ internal class ColourPanel(
                 }
                 row.addView(slot, LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
             }
-            addView(row)
+            presetGroup.addView(row)
         }
-
-        addView(TextView(context).apply { text = "Custom colour" })
+        val customButton = Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Custom colour…"
+            isAllCaps = false
+            setOnClickListener { presetGroup.visibility = GONE; customGroup.visibility = VISIBLE }
+        }
+        presetGroup.addView(customButton, LayoutParams(-1, dp(48)))
         val preview = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         preview.addView(swatch, LayoutParams(dp(48), dp(48)))
         hex.apply {
@@ -70,9 +78,10 @@ internal class ColourPanel(
             filters = arrayOf(InputFilter.LengthFilter(7))
         }
         preview.addView(hex, LayoutParams(0, dp(48), 1f))
-        addView(preview)
+        customGroup.addView(preview)
         for ((index, title) in listOf("Hue", "Saturation", "Value").withIndex()) {
-            addView(TextView(context).apply { text = title })
+            val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(TextView(context).apply { text = title }, LayoutParams(dp(88), -2))
             val slider = SeekBar(context).apply {
                 max = if (index == 0) 359 else 100
                 contentDescription = title
@@ -87,9 +96,12 @@ internal class ColourPanel(
                 })
             }
             sliders.add(slider)
-            addView(slider, LayoutParams(-1, dp(48)))
+            row.addView(slider, LayoutParams(0, dp(48), 1f))
+            customGroup.addView(row)
         }
-        val apply = Button(context).apply {
+        val apply = Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+            setTextColor(0xfff3b366.toInt())
+            isAllCaps = false
             text = "Apply colour"
             setOnClickListener {
                 val value = validHex()
@@ -97,7 +109,26 @@ internal class ColourPanel(
                 else onChoose(value)
             }
         }
-        addView(apply)
+        val actions = LinearLayout(context)
+        actions.addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Cancel"
+            isAllCaps = false
+            setOnClickListener {
+                setPreview(current or Color.BLACK, syncSliders = true)
+                customGroup.visibility = GONE
+                presetGroup.visibility = VISIBLE
+            }
+        }, LayoutParams(0, dp(48), 1f))
+        actions.addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Presets"
+            isAllCaps = false
+            setOnClickListener {
+                if (validHex() == null) hex.error = "Enter six RGB hex digits"
+                else { customGroup.visibility = GONE; presetGroup.visibility = VISIBLE }
+            }
+        }, LayoutParams(0, dp(48), 1f))
+        actions.addView(apply, LayoutParams(0, dp(48), 1.3f))
+        customGroup.addView(actions)
         hex.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {

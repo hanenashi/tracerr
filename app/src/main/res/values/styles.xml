@@ -2,6 +2,7 @@
     <string name="app_name">TRACERR</string>
 
     <style name="Theme.Tracerr" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:alertDialogTheme">@style/Theme.Tracerr.Dialog</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:colorAccent">#F3B366</item>
         <item name="android:windowBackground">#121416</item>
@@ -9,5 +10,10 @@
         <item name="android:navigationBarColor">#1B1E21</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="Theme.Tracerr.Dialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_surface</item>
+        <item name="android:colorAccent">#F3B366</item>
+        <item name="android:colorBackground">#202428</item>
     </style>
 </resources>

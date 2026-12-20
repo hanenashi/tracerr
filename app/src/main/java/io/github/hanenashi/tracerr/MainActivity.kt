@@ -25,7 +25,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     private lateinit var restoreButton: Button
     private lateinit var panelHost: FrameLayout
     private var panel: LinearLayout? = null
+    private var panelHeightDp = 500
     private val chromeInsets = Rect()
     private var keyboardInset = 0
     private var immersive = false
@@ -287,7 +288,7 @@ class MainActivity : Activity() {
             val safeRight = root.width - chromeInsets.right - margin
             val safeBottom = root.height - maxOf(chromeInsets.bottom, keyboardInset) - margin
             val panelWidth = minOf(dp(460), (safeRight - safeLeft).coerceAtLeast(1))
-            val panelHeight = minOf(dp(440), (safeBottom - safeTop).coerceAtLeast(1))
+            val panelHeight = minOf(dp(panelHeightDp), (safeBottom - safeTop).coerceAtLeast(1))
             val params = FrameLayout.LayoutParams(panelWidth, panelHeight, Gravity.TOP or Gravity.LEFT)
             params.leftMargin = safeLeft + (safeRight - safeLeft - panelWidth).coerceAtLeast(0) / 2
             params.topMargin = (safeBottom - panelHeight).coerceAtLeast(safeTop)
@@ -321,7 +322,8 @@ class MainActivity : Activity() {
         restoreButton.visibility = if (immersive) View.VISIBLE else View.GONE
     }
 
-    private fun showPanel(title: String, content: View) {
+    private fun showPanel(title: String, content: View, scrolling: Boolean = true, heightDp: Int = 500) {
+        panelHeightDp = heightDp
         closePanel()
         canvas.cancelInteraction()
         val scrim = View(this).apply {
@@ -332,7 +334,8 @@ class MainActivity : Activity() {
         panelHost.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xff202428.toInt())
+            background = roundedSurface()
+            clipToOutline = true
             isClickable = true
         }
         val heading = toolbar()
@@ -342,12 +345,13 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        heading.addView(Button(this).apply {
+        heading.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "Close"
             setOnClickListener { closePanel() }
         }, LinearLayout.LayoutParams(dp(80), dp(48)))
         card.addView(heading)
-        card.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val body = if (scrolling) ScrollView(this).apply { addView(content) } else content
+        card.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         panel = card
         panelHost.addView(card)
         panelHost.visibility = View.VISIBLE
@@ -367,18 +371,41 @@ class MainActivity : Activity() {
         panelHost.visibility = View.GONE
     }
 
+    private fun showMenu(anchor: View, entries: List<Pair<String, () -> Unit>>) {
+        canvas.cancelInteraction()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedSurface()
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        val popup = PopupWindow(content, minOf(dp(250), root.width - chromeInsets.left - chromeInsets.right - dp(12)), -2, true).apply {
+            setBackgroundDrawable(roundedSurface())
+            isOutsideTouchable = true
+            elevation = dp(8).toFloat()
+        }
+        for ((label, action) in entries) {
+            content.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                text = label
+                isAllCaps = false
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), 0, dp(12), 0)
+                setOnClickListener { popup.dismiss(); action() }
+            }, LinearLayout.LayoutParams(-1, dp(48)))
+        }
+        popup.showAsDropDown(anchor, 0, dp(4))
+    }
+
     private fun showCanvasTools() {
         val doc = canvas.document ?: return
-        PopupMenu(this, canvasTools).apply {
-            menu.add("Crop canvas").setOnMenuItemClickListener { canvas.beginCrop(); true }
-            menu.add("Resize image").setOnMenuItemClickListener { showImageResize(doc); true }
-            menu.add("Canvas bounds").setOnMenuItemClickListener {
+        showMenu(canvasTools, listOf(
+            "Crop canvas" to { canvas.beginCrop() },
+            "Resize image" to { showImageResize(doc) },
+            "Canvas bounds" to {
                 canvas.beginCrop()
                 (canvas.edit as? CanvasEdit.Crop)?.let(::showCropBounds)
-                true
-            }
-            show()
-        }
+                Unit
+            },
+        ))
     }
 
     private fun showFileMenu() {
@@ -386,13 +413,12 @@ class MainActivity : Activity() {
             choosePhoto()
             return
         }
-        PopupMenu(this, open).apply {
-            menu.add("Open photo or project").setOnMenuItemClickListener { choosePhoto(); true }
-            menu.add("Save project").setOnMenuItemClickListener { chooseSave(); true }
-            menu.add("Save project as…").setOnMenuItemClickListener { chooseSave(true); true }
-            menu.add("Export transparent PNG").setOnMenuItemClickListener { chooseExport(); true }
-            show()
-        }
+        showMenu(open, listOf(
+            "Open photo or project" to ::choosePhoto,
+            "Save project" to { chooseSave() },
+            "Save project as…" to { chooseSave(true) },
+            "Export transparent PNG" to ::chooseExport,
+        ))
     }
 
     private fun confirmReplacement(action: () -> Unit) {
@@ -676,84 +702,80 @@ class MainActivity : Activity() {
 
     private fun showSettings() {
         val content = dialogContent()
-        content.slider("Finger offset", "dp", 0, 96, canvas.offset) {
-            canvas.offset = it
-            preferences.edit().putInt("drawingOffset", it).apply()
+        val tabs = toolbar()
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val buttons = ArrayList<Button>()
+        fun directions(picker: Boolean) {
+            val row = toolbar()
+            val choices = TracingView.OffsetDirection.entries
+            val items = ArrayList<Button>()
+            val selected = if (picker) canvas.pickerOffsetDirection else canvas.offsetDirection
+            for (direction in choices) {
+                items.add(row.button(direction.label(), (if (picker) "Picker " else "Drawing ") + direction.label()) {
+                    if (picker) canvas.pickerOffsetDirection = direction else canvas.offsetDirection = direction
+                    preferences.edit().putInt(if (picker) "pickerDirection" else "drawingDirection", direction.ordinal).apply()
+                    items.forEachIndexed { i, button -> button.mark(choices[i] == direction) }
+                }.apply { mark(selected == direction) })
+            }
+            body.addView(row)
         }
-        content.toggle("Preview offset strokes", canvas.previewOffset) {
-            canvas.previewOffset = it
-            preferences.edit().putBoolean("previewOffset", it).apply()
-        }
-        content.toggle("Two-finger undo and three-finger redo", canvas.historyTaps) {
-            canvas.historyTaps = it
-            preferences.edit().putBoolean("historyTaps", it).apply()
-        }
-        content.toggle("Four-finger interface toggle", canvas.immersiveTap) {
-            canvas.immersiveTap = it
-            preferences.edit().putBoolean("immersiveTap", it).apply()
-        }
-        val offsetDirection = Button(this).apply {
-            isAllCaps = false
-            fun update() { text = "Offset direction · ${canvas.offsetDirection.label()}" }
-            update()
-            setOnClickListener {
-                val directions = TracingView.OffsetDirection.entries
-                AlertDialog.Builder(this@MainActivity).setTitle("Offset direction")
-                    .setSingleChoiceItems(directions.map { it.label() }.toTypedArray(), canvas.offsetDirection.ordinal) { dialog, which ->
-                        canvas.offsetDirection = directions[which]
-                        preferences.edit().putInt("drawingDirection", which).apply()
-                        update()
-                        dialog.dismiss()
-                    }.show()
+        fun section(index: Int) {
+            buttons.forEachIndexed { i, button -> button.mark(i == index) }
+            body.removeAllViews()
+            when (index) {
+                0 -> {
+                    body.slider("Finger offset", "dp", 0, 96, canvas.offset) {
+                        canvas.offset = it
+                        preferences.edit().putInt("drawingOffset", it).apply()
+                    }
+                    directions(false)
+                    body.toggle("Preview offset strokes", canvas.previewOffset) {
+                        canvas.previewOffset = it
+                        preferences.edit().putBoolean("previewOffset", it).apply()
+                    }
+                    body.slider("Eyedropper offset", "dp", 0, 96, canvas.pickerOffset) {
+                        canvas.pickerOffset = it
+                        preferences.edit().putInt("pickerOffset", it).apply()
+                    }
+                    directions(true)
+                }
+                1 -> {
+                    body.toggle("Two-finger undo and three-finger redo", canvas.historyTaps) {
+                        canvas.historyTaps = it
+                        preferences.edit().putBoolean("historyTaps", it).apply()
+                    }
+                    body.toggle("Four-finger interface toggle", canvas.immersiveTap) {
+                        canvas.immersiveTap = it
+                        preferences.edit().putBoolean("immersiveTap", it).apply()
+                    }
+                    body.toggle("Rotation lock", canvas.rotationLocked) {
+                        canvas.rotationLocked = it
+                        refresh()
+                    }
+                }
+                2 -> {
+                    body.toggle("Lock photo", preferences.getBoolean("lockPhoto", true)) {
+                        preferences.edit().putBoolean("lockPhoto", it).apply()
+                    }
+                    body.toggle("Show photo", preferences.getBoolean("showPhoto", true)) {
+                        preferences.edit().putBoolean("showPhoto", it).apply()
+                    }
+                    body.slider("Photo opacity", "%", 0, 100, preferences.getInt("photoOpacity", 20)) {
+                        preferences.edit().putInt("photoOpacity", it).apply()
+                    }
+                    body.toggle("Add drawing layer", preferences.getBoolean("addDrawingLayer", true)) {
+                        preferences.edit().putBoolean("addDrawingLayer", it).apply()
+                    }
+                }
             }
         }
-        content.addView(offsetDirection)
-        content.slider("Eyedropper offset", "dp", 0, 96, canvas.pickerOffset) {
-            canvas.pickerOffset = it
-            preferences.edit().putInt("pickerOffset", it).apply()
+        listOf("Tools", "Gestures", "New photo").forEachIndexed { index, label ->
+            buttons.add(tabs.button(label, "$label settings") { section(index) })
         }
-        content.addView(Button(this).apply {
-            isAllCaps = false
-            fun update() { text = "Picker direction · ${canvas.pickerOffsetDirection.label()}" }
-            update()
-            setOnClickListener {
-                val directions = TracingView.OffsetDirection.entries
-                AlertDialog.Builder(this@MainActivity).setTitle("Eyedropper direction")
-                    .setSingleChoiceItems(directions.map { it.label() }.toTypedArray(), canvas.pickerOffsetDirection.ordinal) { dialog, which ->
-                        canvas.pickerOffsetDirection = directions[which]
-                        preferences.edit().putInt("pickerDirection", which).apply()
-                        update()
-                        dialog.dismiss()
-                    }.show()
-            }
-        })
-        content.addView(Switch(this).apply {
-            text = "Rotation lock"
-            isChecked = canvas.rotationLocked
-            minHeight = dp(48)
-            setOnCheckedChangeListener { _, checked ->
-                canvas.rotationLocked = checked
-                refresh()
-            }
-        })
-        content.addView(TextView(this).apply {
-            text = "New photo defaults"
-            textSize = 16f
-            setPadding(0, dp(12), 0, 0)
-        })
-        content.toggle("Lock photo", preferences.getBoolean("lockPhoto", true)) {
-            preferences.edit().putBoolean("lockPhoto", it).apply()
-        }
-        content.toggle("Show photo", preferences.getBoolean("showPhoto", true)) {
-            preferences.edit().putBoolean("showPhoto", it).apply()
-        }
-        content.slider("Photo opacity", "%", 0, 100, preferences.getInt("photoOpacity", 20)) {
-            preferences.edit().putInt("photoOpacity", it).apply()
-        }
-        content.toggle("Add drawing layer", preferences.getBoolean("addDrawingLayer", true)) {
-            preferences.edit().putBoolean("addDrawingLayer", it).apply()
-        }
-        showPanel("Tracing settings", content)
+        content.addView(tabs)
+        content.addView(body)
+        section(0)
+        showPanel("Tracing settings", content, heightDp = 410)
     }
 
     private fun updateDocument() {
@@ -763,105 +785,99 @@ class MainActivity : Activity() {
 
     private fun showLayers() {
         val doc = canvas.document ?: return
-        canvas.cancelInteraction()
-        val content = dialogContent()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, dp(10), dp(8))
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        val footer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        content.addView(footer)
         fun rebuild() {
-            content.removeAllViews()
+            list.removeAllViews()
+            footer.removeAllViews()
             val selected = doc.selected
             for (layer in doc.layers.asReversed()) {
-                val row = toolbar()
-                val image = android.widget.ImageView(this).apply {
+                val row = toolbar().apply {
+                    if (layer === selected) background = roundedSurface(0xff34383c.toInt())
+                }
+                row.addView(android.widget.ImageView(this).apply {
                     setImageBitmap(layer.raster.content)
                     setBackgroundColor(0xff4b5055.toInt())
                     contentDescription = "Layer preview"
-                }
-                row.addView(image, LinearLayout.LayoutParams(dp(34), dp(34)))
+                }, LinearLayout.LayoutParams(dp(36), dp(36)))
                 row.button(layer.name, "Select layer ${layer.name}") {
-                    doc.select(layer)
-                    updateDocument()
-                    rebuild()
-                }.mark(layer === selected)
-                row.button(if (layer.visible) "◉" else "○", if (layer.visible) "Hide ${layer.name}" else "Show ${layer.name}") {
-                    doc.setVisible(layer, !layer.visible)
-                    updateDocument()
-                    rebuild()
-                }
-                row.iconButton(if (layer.locked) ToolbarIcon.Glyph.LOCK else ToolbarIcon.Glyph.UNLOCK, if (layer.locked) "Unlock ${layer.name}" else "Lock ${layer.name}") {
-                    doc.setLocked(layer, !layer.locked)
-                    updateDocument()
-                    rebuild()
-                }.mark(layer.locked)
-                content.addView(row)
+                    doc.select(layer); updateDocument(); rebuild()
+                }.apply { gravity = Gravity.CENTER_VERTICAL; mark(layer === selected); textSize = 14f }
+                row.iconButton(if (layer.visible) ToolbarIcon.Glyph.EYE else ToolbarIcon.Glyph.EYE_OFF,
+                    if (layer.visible) "Hide ${layer.name}" else "Show ${layer.name}") {
+                    doc.setVisible(layer, !layer.visible); updateDocument(); rebuild()
+                }.apply { layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }
+                row.iconButton(if (layer.locked) ToolbarIcon.Glyph.LOCK else ToolbarIcon.Glyph.UNLOCK,
+                    if (layer.locked) "Unlock ${layer.name}" else "Lock ${layer.name}") {
+                    doc.setLocked(layer, !layer.locked); updateDocument(); rebuild()
+                }.apply { layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)); mark(layer.locked) }
+                list.addView(row)
             }
             if (selected != null) {
-                val ordering = toolbar()
                 val index = doc.layers.indexOf(selected)
-                ordering.button("Up", "Move layer up") {
+                val actions = toolbar()
+                actions.iconButton(ToolbarIcon.Glyph.UP, "Move layer up") {
                     doc.reorder(selected, 1); updateDocument(); rebuild()
                 }.isEnabled = index < doc.layers.lastIndex
-                ordering.button("Down", "Move layer down") {
+                actions.iconButton(ToolbarIcon.Glyph.DOWN, "Move layer down") {
                     doc.reorder(selected, -1); updateDocument(); rebuild()
                 }.isEnabled = index > 0
-                ordering.button("Rename", "Rename selected layer") {
-                    val name = EditText(this).apply { setSingleLine(); setText(selected.name) }
-                    AlertDialog.Builder(this).setTitle("Layer name").setView(name)
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Save") { _, _ ->
-                            doc.rename(selected, name.text.toString()); updateDocument(); rebuild()
-                        }.show()
+                actions.iconButton(ToolbarIcon.Glyph.TRANSFORM, "Transform selected layer") {
+                    closePanel(); canvas.beginTransform(selected)
+                }.isEnabled = !selected.locked
+                actions.iconButton(ToolbarIcon.Glyph.MERGE, "Merge down") {
+                    val problem = doc.mergeDownProblem(selected)
+                    if (problem != null) notify(problem)
+                    else if (!doc.mergeDown(selected)) notify("Could not allocate the merged layer.")
+                    updateDocument(); rebuild()
+                }.mark(doc.mergeDownProblem(selected) == null)
+                val more = actions.button("More", "Layer actions") {}
+                more.setOnClickListener {
+                    showMenu(more, listOf(
+                        "Rename" to {
+                            val name = EditText(this).apply { setSingleLine(); setText(selected.name) }
+                            AlertDialog.Builder(this).setTitle("Layer name").setView(name)
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Save") { _, _ ->
+                                    doc.rename(selected, name.text.toString()); updateDocument(); rebuild()
+                                }.show()
+                            Unit
+                        },
+                        "Clear" to { if (selected.locked) notify("Unlock the layer first.") else { doc.clear(selected); updateDocument(); rebuild() } },
+                        "Delete" to { if (selected.locked) notify("Unlock the layer first.") else { doc.delete(selected); updateDocument(); rebuild() } },
+                    ))
                 }
-                content.addView(ordering)
-                val editing = toolbar()
-                editing.button("Opacity · ${selected.opacity}%", "Set layer opacity") {
+                footer.addView(actions)
+                val opacityRow = toolbar()
+                val opacityLabel = opacityRow.button("Opacity ${selected.opacity}%", "Set layer opacity") {
                     var opacity = selected.opacity
                     val controls = dialogContent()
                     controls.slider("Opacity", "%", 0, 100, opacity) { opacity = it }
                     AlertDialog.Builder(this).setTitle(selected.name).setView(controls)
                         .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Apply") { _, _ ->
-                            doc.setOpacity(selected, opacity); updateDocument(); rebuild()
-                        }.show()
+                        .setPositiveButton("Apply") { _, _ -> doc.setOpacity(selected, opacity); updateDocument(); rebuild() }.show()
                 }
-                editing.button("Clear", "Clear selected layer") {
-                    doc.clear(selected); updateDocument(); rebuild()
-                }.isEnabled = !selected.locked && selected.raster.content != null
-                editing.button("Delete", "Delete selected layer") {
-                    doc.delete(selected); updateDocument(); rebuild()
-                }.isEnabled = !selected.locked
-                content.addView(editing)
-                content.addView(Button(this).apply {
-                    text = "Transform selected layer"
-                    isEnabled = !selected.locked
-                    setOnClickListener {
-                        closePanel()
-                        canvas.beginTransform(selected)
-                    }
-                })
-                val mergeProblem = doc.mergeDownProblem(selected)
-                content.addView(Button(this).apply {
-                    text = "Merge down"
-                    isEnabled = mergeProblem == null
-                    setOnClickListener {
-                        if (!doc.mergeDown(selected)) notify(doc.mergeDownProblem(selected) ?: "Could not allocate the merged layer.")
-                        updateDocument()
-                        rebuild()
-                    }
-                })
-                if (mergeProblem != null && index > 0) {
-                    content.addView(TextView(this).apply { text = mergeProblem; textSize = 12f })
-                }
-                content.toggle("Include in PNG", selected.exportIncluded) {
-                    doc.setExportIncluded(selected, it)
-                    updateDocument()
-                    rebuild()
-                }
+                opacityLabel.textSize = 13f
+                opacityRow.addView(Switch(this).apply {
+                    text = "Include in PNG"
+                    isChecked = selected.exportIncluded
+                    setOnCheckedChangeListener { _, value -> doc.setExportIncluded(selected, value); updateDocument() }
+                }, LinearLayout.LayoutParams(-2, dp(48)))
+                footer.addView(opacityRow)
             }
-            val actions = toolbar()
-            actions.button("Add layer", "Add drawing layer") { doc.add(); updateDocument(); rebuild() }
-            content.addView(actions)
+            val add = toolbar()
+            add.button("+ Add layer", "Add drawing layer") { doc.add(); updateDocument(); rebuild(); scroll.post { scroll.fullScroll(View.FOCUS_UP) } }
+            footer.addView(add)
         }
         rebuild()
-        showPanel("Layers", content)
+        showPanel("Layers", content, scrolling = false, heightDp = 510)
     }
 
     private fun LinearLayout.toggle(label: String, initial: Boolean, update: (Boolean) -> Unit) {
@@ -920,14 +936,18 @@ class MainActivity : Activity() {
         var updatingFields = false
         val modeButton = Button(this).apply { text = labels.first() }
         content.addView(modeButton)
+        val dimensionsRow = LinearLayout(this)
+        content.addView(dimensionsRow)
         fun field(label: String, size: Int) = EditText(this).apply {
             contentDescription = label
             hint = label
             setSingleLine()
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(size.toString())
-            content.addView(TextView(this@MainActivity).apply { text = label })
-            content.addView(this)
+            val column = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            column.addView(TextView(this@MainActivity).apply { text = label })
+            column.addView(this)
+            dimensionsRow.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
         }
         val width = field("Width (px)", doc.width)
         val height = field("Height (px)", doc.height)
@@ -1011,19 +1031,25 @@ class MainActivity : Activity() {
     private fun showCropBounds(edit: CanvasEdit.Crop) {
         val content = dialogContent()
         val bounds = edit.bounds
-        fun addField(label: String, initial: Int) = EditText(this).apply {
+        val positionRow = LinearLayout(this)
+        val sizeRow = LinearLayout(this)
+        content.addView(positionRow)
+        content.addView(sizeRow)
+        fun addField(row: LinearLayout, label: String, initial: Int) = EditText(this).apply {
             hint = label
             contentDescription = label
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
             setSingleLine()
             setText(initial.toString())
-            content.addView(TextView(this@MainActivity).apply { text = label })
-            content.addView(this)
+            val column = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            column.addView(TextView(this@MainActivity).apply { text = label })
+            column.addView(this)
+            row.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        val left = addField("Left (px)", bounds.left)
-        val top = addField("Top (px)", bounds.top)
-        val width = addField("Width (px)", bounds.width())
-        val height = addField("Height (px)", bounds.height())
+        val left = addField(positionRow, "Left (px)", bounds.left)
+        val top = addField(positionRow, "Top (px)", bounds.top)
+        val width = addField(sizeRow, "Width (px)", bounds.width())
+        val height = addField(sizeRow, "Height (px)", bounds.height())
         val scroll = ScrollView(this).apply { addView(content) }
         val dialog = AlertDialog.Builder(this).setTitle("Canvas bounds").setView(scroll)
             .setNegativeButton("Cancel", null)
@@ -1051,14 +1077,9 @@ class MainActivity : Activity() {
     }
 
     private fun showAngles() {
-        PopupMenu(this, angle).apply {
-            for (degrees in listOf(0, 90, 180, 270)) menu.add(0, degrees, degrees, "$degrees°")
-            setOnMenuItemClickListener {
-                canvas.rotateTo(it.itemId.toFloat())
-                true
-            }
-            show()
-        }
+        showMenu(angle, listOf(0, 90, 180, 270).map { degrees ->
+            "$degrees°" to { canvas.rotateTo(degrees.toFloat()) }
+        })
     }
 
     private fun selectTool(tool: TracingView.Tool) {
@@ -1112,6 +1133,12 @@ class MainActivity : Activity() {
         if (angle.text == label && angle.contentDescription.startsWith("$degrees degrees")) return
         angle.text = label
         angle.contentDescription = "$degrees degrees. Tap to reset. Touch and hold for angle choices."
+    }
+
+    private fun roundedSurface(color: Int = 0xff202428.toInt()) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(16).toFloat()
+        setStroke(dp(1), 0xff383d41.toInt())
     }
 
     private fun capsule() = GradientDrawable().apply {
@@ -1181,7 +1208,7 @@ class MainActivity : Activity() {
 
     private fun dialogContent() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(24), dp(12), dp(24), dp(4))
+        setPadding(dp(14), dp(8), dp(14), dp(4))
     }
 
     private fun LinearLayout.slider(label: String, units: String, min: Int, max: Int, initial: Int, update: (Int) -> Unit) {

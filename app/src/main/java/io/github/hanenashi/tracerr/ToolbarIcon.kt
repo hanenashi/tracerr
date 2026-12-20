@@ -14,7 +14,7 @@ internal class ToolbarIcon(
 ) : Drawable() {
     enum class Glyph {
         OPEN, EXPORT, UNDO, REDO, PHOTO, LAYERS, SETTINGS, PENCIL, ERASER,
-        PICK, FIT, IMMERSIVE, RESTORE, CANVAS, LOCK, UNLOCK,
+        PICK, FIT, IMMERSIVE, RESTORE, CANVAS, LOCK, UNLOCK, EYE, EYE_OFF, UP, DOWN, TRANSFORM, MERGE, FILL,
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -135,6 +135,43 @@ internal class ToolbarIcon(
                     canvas.drawPath(p, paint)
                     canvas.drawRoundRect(4f, 10f, 20f, 21f, 2f, 2f, paint)
                 }
+            }
+            Glyph.EYE, Glyph.EYE_OFF -> {
+                p.moveTo(2f, 12f)
+                p.quadTo(12f, 1f, 22f, 12f)
+                p.quadTo(12f, 23f, 2f, 12f)
+                p.close()
+                canvas.drawPath(p, paint)
+                canvas.drawCircle(12f, 12f, 3f, paint)
+                if (glyph == Glyph.EYE_OFF) canvas.drawLine(3f, 3f, 21f, 21f, paint)
+            }
+            Glyph.UP, Glyph.DOWN -> {
+                canvas.save()
+                if (glyph == Glyph.DOWN) canvas.rotate(180f, 12f, 12f)
+                p.moveTo(5f, 11f); p.lineTo(12f, 4f); p.lineTo(19f, 11f)
+                p.moveTo(12f, 4f); p.lineTo(12f, 20f)
+                canvas.drawPath(p, paint)
+                canvas.restore()
+            }
+            Glyph.TRANSFORM -> {
+                canvas.drawRect(4f, 4f, 20f, 20f, paint)
+                canvas.drawLine(8f, 16f, 16f, 8f, paint)
+                canvas.drawLine(12f, 8f, 16f, 8f, paint)
+                canvas.drawLine(16f, 8f, 16f, 12f, paint)
+            }
+            Glyph.MERGE -> {
+                p.moveTo(6f, 4f); p.lineTo(12f, 10f); p.lineTo(18f, 4f)
+                p.moveTo(12f, 10f); p.lineTo(12f, 19f)
+                p.moveTo(7f, 14f); p.lineTo(12f, 19f); p.lineTo(17f, 14f)
+                canvas.drawPath(p, paint)
+            }
+            Glyph.FILL -> {
+                p.moveTo(4f, 12f); p.lineTo(12f, 4f); p.lineTo(20f, 12f)
+                p.lineTo(12f, 20f); p.close()
+                canvas.drawPath(p, paint)
+                canvas.drawLine(9f, 3f, 14f, 8f, paint)
+                canvas.drawLine(4f, 12f, 20f, 12f, paint)
+                canvas.drawCircle(21f, 18f, 1.5f, paint)
             }
             Glyph.PENCIL -> {
                 p.moveTo(4f, 19f)

@@ -565,6 +565,7 @@ class TracingTest {
         val selections = mutableListOf<Int>()
         try {
             val panel = ColourPanel(context, prefs, Color.BLACK) { selections.add(it) }
+            panel.descendants().filterIsInstance<android.widget.Button>().first { it.text == "Custom colour…" }.performClick()
             val hex = panel.descendants().filterIsInstance<android.widget.EditText>().first()
             val apply = panel.descendants().filterIsInstance<android.widget.Button>().first { it.text == "Apply colour" }
             hex.setText("#12AB34")
@@ -572,6 +573,7 @@ class TracingTest {
             assertTrue(prefs.all.isEmpty())
             apply.performClick()
             assertEquals(listOf(Color.rgb(18, 171, 52)), selections)
+            panel.descendants().filterIsInstance<android.widget.Button>().first { it.text == "Presets" }.performClick()
             val first = panel.descendants().first { it.contentDescription?.startsWith("Preset 1 ") == true }
             assertTrue(first.performLongClick())
             val reopened = ColourPanel(context, prefs, Color.WHITE) { selections.add(it) }
