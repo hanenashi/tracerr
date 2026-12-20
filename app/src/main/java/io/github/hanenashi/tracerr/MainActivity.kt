@@ -87,6 +87,7 @@ class MainActivity : Activity() {
     private var afterSave: (() -> Unit)? = null
     private var unregisterBack: (() -> Unit)? = null
     private val preferences by lazy { getSharedPreferences("tracing", MODE_PRIVATE) }
+    private val recentColours by lazy { RecentColours(preferences) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -153,6 +154,12 @@ class MainActivity : Activity() {
             bottom.addView(this, LinearLayout.LayoutParams(dp(48), dp(48)))
             setOnClickListener {
                 if (!busy && canvas.document != null && canvas.edit == null) showColour()
+            }
+            setOnLongClickListener {
+                if (!busy && canvas.edit == null) {
+                    recentColours.previous(canvas.color)?.let(::applyDrawingColour)
+                }
+                true
             }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
@@ -230,7 +237,7 @@ class MainActivity : Activity() {
         canvas.onEditChanged = ::refreshEditBar
         canvas.onEditPreviewChanged = ::refreshEditReadout
         canvas.onSampled = {
-            canvas.color = it
+            applyDrawingColour(it)
             selectTool(TracingView.Tool.PENCIL)
         }
         canvas.onCannotDraw = {
@@ -243,6 +250,7 @@ class MainActivity : Activity() {
         }
         canvas.onEmptySample = { notify("Point at a nontransparent pixel in the chosen source.") }
         canvas.onBucketRequested = ::startBucket
+        canvas.onColourUsed = recentColours::record
         refresh()
     }
 
@@ -549,7 +557,10 @@ class MainActivity : Activity() {
             onSuccess = { (opened, isProject, palette) ->
                 photoPalette = palette
                 canvas.open(opened.document)
-                if (isProject) canvas.restoreWorkspace(opened.workspace)
+                if (isProject) {
+                    canvas.restoreWorkspace(opened.workspace)
+                    recentColours.record(canvas.color)
+                }
                 else selectTool(TracingView.Tool.PENCIL)
                 projectUri = if (isProject) uri else null
                 savedRevision = opened.document.revision
@@ -702,15 +713,21 @@ class MainActivity : Activity() {
         preferences.edit().putInt(key, canvas.diameter).apply()
     }
 
+    private fun applyDrawingColour(value: Int) {
+        recentColours.applied(canvas.color, value)
+        canvas.color = value or Color.BLACK
+        refresh()
+    }
+
     private fun showColour() {
         val doc = canvas.document ?: return
         val hasPhoto = doc.importedPhoto != null
         val palette = if (hasPhoto) photoPalette else PhotoPalette.fallback
-        val paletteHeight = if (hasPhoto) 340 + (palette.size + 4) / 5 * 54 else 320
+        val paletteHeight = (if (hasPhoto) 340 + (palette.size + 4) / 5 * 54 else 320) +
+            if (recentColours.values.isEmpty()) 0 else 76
         val panel = ColourPanel(this, preferences, canvas.color, { value ->
-            canvas.color = value
+            applyDrawingColour(value)
             closePanel()
-            refresh()
         }, palette, if (hasPhoto) {
             {
                 closePanel()
@@ -723,7 +740,7 @@ class MainActivity : Activity() {
         } else null, onCustomChanged = { custom ->
             panelHeightDp = if (custom) 325 else paletteHeight
             positionChrome()
-        })
+        }, recentColours = recentColours.values)
         showPanel("Colour", panel, heightDp = paletteHeight)
     }
 
@@ -788,7 +805,10 @@ class MainActivity : Activity() {
                 if (isDestroyed || isFinishing || cancellation.get() || canvas.document !== doc) {
                     result.getOrNull()?.discard()
                 } else result.fold({ prepared ->
-                    if (prepared != null && !prepared.commit()) notify("The layer or canvas changed. Try the fill again.")
+                    if (prepared != null) {
+                        if (prepared.commit()) recentColours.record(color)
+                        else notify("The layer or canvas changed. Try the fill again.")
+                    }
                 }, { error ->
                     if (error !is CancellationException) notify((error as? java.io.IOException)?.message ?: "Could not fill the region.")
                 })
@@ -962,6 +982,7 @@ class MainActivity : Activity() {
                 actions.iconButton(ToolbarIcon.Glyph.FILL, "Fill layer") {
                     if (fillProblem != null) notify(fillProblem)
                     else if (!doc.fill(selected, canvas.color)) notify("Could not allocate the filled layer.")
+                    else recentColours.record(canvas.color)
                     updateDocument(); rebuild()
                 }.apply {
                     isEnabled = fillProblem == null
@@ -1280,6 +1301,7 @@ class MainActivity : Activity() {
         swatchColor.setColor(canvas.color)
         swatchColor.setStroke(dp(1), 0xffb9bfc4.toInt())
         swatch.contentDescription = "Choose colour · #%06X".format(Locale.ROOT, canvas.color and 0xffffff)
+        swatch.tooltipText = "Tap for colours · hold to swap previous colour"
     }
 
     private fun refreshAngle() {

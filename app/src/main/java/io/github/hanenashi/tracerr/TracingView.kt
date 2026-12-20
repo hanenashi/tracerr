@@ -81,6 +81,7 @@ internal class TracingView(
     var onChanged: () -> Unit = {}
     var onViewportChanged: () -> Unit = {}
     var onSampled: (Int) -> Unit = {}
+    var onColourUsed: (Int) -> Unit = {}
     var onEmptySample: () -> Unit = {}
     var onBucketRequested: (Int, Int) -> Unit = { _, _ -> }
     var onCannotDraw: () -> Unit = {}
@@ -452,7 +453,9 @@ internal class TracingView(
                     } else if (tool == Tool.BUCKET) {
                         if (doc.bounds.contains(cursorX, cursorY)) onBucketRequested(cursorX, cursorY)
                     } else {
+                        val before = doc.revision
                         doc.finishStroke(commit = true)
+                        if (tool == Tool.PENCIL && doc.revision != before) onColourUsed(color)
                     }
                     onChanged()
                     performClick()

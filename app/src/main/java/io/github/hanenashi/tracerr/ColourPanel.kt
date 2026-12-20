@@ -25,6 +25,7 @@ internal class ColourPanel(
     photoColours: List<Int> = PhotoPalette.fallback,
     onRegenerate: (() -> Unit)? = null,
     onCustomChanged: (Boolean) -> Unit = {},
+    recentColours: List<Int> = emptyList(),
 ) : LinearLayout(context) {
     private val hsv = FloatArray(3)
     private var updating = false
@@ -40,6 +41,21 @@ internal class ColourPanel(
         setPadding(dp(10), dp(4), dp(10), dp(10))
         addView(presetGroup)
         addView(customGroup)
+        if (recentColours.isNotEmpty()) {
+            presetGroup.addView(TextView(context).apply { text = "Recent colours" })
+            val recent = LinearLayout(context)
+            for (color in recentColours) {
+                recent.addView(View(context).apply {
+                    background = colourBackground(color)
+                    contentDescription = "Recent colour ${format(color)}"
+                    setOnClickListener { onChoose(color) }
+                }, LayoutParams(dp(48), dp(48)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            }
+            presetGroup.addView(android.widget.HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(recent)
+            })
+        }
         presetGroup.addView(TextView(context).apply { text = "Photo palette" })
         for (batch in photoColours.chunked(5)) {
             val row = LinearLayout(context)

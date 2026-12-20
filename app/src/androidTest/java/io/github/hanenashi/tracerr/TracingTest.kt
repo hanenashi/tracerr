@@ -961,6 +961,25 @@ class TracingTest {
     }
 
     @Test
+    fun recentColoursStayDistinctBoundedAndPersistPreviousSwap() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("recent-test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            val recent = RecentColours(prefs)
+            for (i in 0..10) recent.record(Color.rgb(i, 20, 30))
+            assertEquals(8, recent.values.size)
+            val current = Color.rgb(10, 20, 30)
+            val previous = Color.rgb(9, 20, 30)
+            assertEquals(previous, recent.previous(current))
+            recent.applied(current, previous)
+            assertEquals(current, recent.previous(previous))
+            assertEquals(8, recent.values.distinct().size)
+            assertEquals(recent.values, RecentColours(prefs).values)
+        } finally { prefs.edit().clear().commit() }
+    }
+
+    @Test
     fun colourPanelAppliesHexAndPersistsOnlyExplicitPresetOverrides() = onUi { context ->
         val prefs = context.getSharedPreferences("test-colours", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
