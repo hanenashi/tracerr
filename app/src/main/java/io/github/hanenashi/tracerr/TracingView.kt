@@ -31,6 +31,7 @@ internal class TracingView(
     companion object {
         const val MAX_DIAMETER = 200
         const val MAX_OFFSET_DP = 200
+        private const val GRID_MIN_SCALE = 24f
     }
 
     var document: DrawingDocument? = null
@@ -391,7 +392,9 @@ internal class TracingView(
             bitmapPaint.alpha = 255
         } else doc.render(canvas, bitmapPaint, previewLayer = transform?.layer, previewPlacement = transform?.placement,
             previewBucket = bucketPreview)
-        if (pixelGrid && inspected == null && edit == null && scale >= 10f) drawPixelGrid(canvas, doc)
+        if (pixelGrid && !navigating && inspected == null && edit == null && scale >= GRID_MIN_SCALE) {
+            drawPixelGrid(canvas, doc)
+        }
         val crop = edit as? CanvasEdit.Crop
         if (crop != null) {
             val shade = canvas.save()

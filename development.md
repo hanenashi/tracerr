@@ -506,3 +506,21 @@
   region with gap 6, showed the exact red region and Bucket preview badge,
   then released to commit the same region with Undo enabled. Updated the
   Czech help screenshot with the live preview.
+
+### v0.6.0-rc.2 — pixel-grid navigation refinement
+
+- Owner confirmed B48–B52 worked well but noticed zoom slowdown when the
+  grid covered too many visible document pixels. Raise its minimum visible
+  scale from 10 to 24 screen pixels per document pixel (roughly one sixth
+  of the previous visible pixel count at the threshold on the same screen).
+  Skip the grid entirely during multifinger navigation; release or cancel
+  restores it automatically at qualifying zoom. Exact rotated grid edges
+  and default-off preference are preserved.
+- Extended the existing rendered-grid regression test to check moderate
+  zoom, navigation suppression and restoration both on release and cancel.
+  All 42 API 35 instrumentation tests, debug build and lint passed.
+  Handset frame rate and preferred threshold await owner feedback.
+- Direct Tokebako work, no agents or reasoning escalation. Updated README,
+  brainstorm and Czech guide. Selection B53 remains deferred.
+- APK versionCode 11, v2 signature verified. SHA-256
+  8cbb51ee72700b02b3c6d5b9d2a85632f95bc04038a7506761266a2631fc32d3.

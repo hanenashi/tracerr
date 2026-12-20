@@ -73,7 +73,8 @@ With only your intended test handset or emulator available to ADB, run:
   An unfinished stroke takes precedence over the tap shortcuts. Undo and
   Redo are also available from the toolbar. Tap shortcuts can be disabled in
   Settings. Enable **Pixel grid** under Gestures to see document-pixel edges
-  when one pixel spans at least ten screen pixels. The grid defaults to off.
+  when one pixel spans at least 24 screen pixels. The grid defaults to off
+  and is temporarily hidden while navigating with multiple fingers.
 - Enter Immersive mode with the toolbar's corner icon or a four-finger tap.
   Use **Restore controls**, a four-finger tap, or Android Back to return.
   Toolbars and panels overlay the canvas and preserve its viewport. Android

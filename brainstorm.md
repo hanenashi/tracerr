@@ -567,7 +567,7 @@ Retain all 22 v0.3.0-rc.2 tests, M1–M3 pixel integrity, project save/load reli
 
 ## 9f. Usability pass — B48–B53 (2026-12-21)
 
-B48–B52 implemented in v0.6.0-rc.1; owner handset evaluation pending. B53 remains deferred by the owner. See development.md for implementation choices and validation.
+B48–B52 implemented in v0.6.0-rc.1. Owner handset feedback was positive, with a request to reduce pixel-grid coverage and zoom cost addressed in v0.6.0-rc.2. B53 remains deferred by the owner. See development.md for implementation choices and validation.
 
 Baseline: v0.5.0-rc.2, versionCode 9, all 36 API 35 instrumentation tests passing. The owner agreed to record the following usability ideas after reviewing established mobile drawing apps. Physical handset feedback still takes precedence; this is a focused refinement of manual tracing, not a general-purpose painting roadmap.
 
@@ -615,7 +615,7 @@ A tracing-specific shortcut: tap the existing photo/reference shortcut for its e
 
 ### B52 — Optional pixel grid
 
-- Offer a simple toggle in the existing settings or canvas controls for a document-pixel grid, visible automatically only at sufficiently high zoom (suggest an initial threshold around 8–12 screen pixels per document pixel; validate on phone). Default to off until tested.
+- Offer a simple toggle in the existing settings or canvas controls for a document-pixel grid, visible automatically only at sufficiently high zoom. Initial 10 screen-pixel threshold was too low on the owner’s phone; raise to 24 and temporarily suspend rendering while navigating with multiple fingers. Default to off.
 - Grid follows exact document pixel boundaries through pan, zoom and free viewport rotation. Use a subtle contrasting, screen-thickness line treatment that stays readable over the photo and ink without hiding the actual binary brush/eraser pixels. Render only the visible relevant range; no full-document bitmap or expensive low-zoom rendering.
 - Pure viewport aid: never included in picker sampling, layer pixels, history, PNG export or project snapshot. It must not shift or resample the artwork, affect hit-testing, or conflict with picker/loupe and crop handles. Keep it distinct from the checkerboard.
 
@@ -640,7 +640,7 @@ The next possible major capability, to be planned after the small workflow refin
 
 ## 10. CLI handoff
 
-Read this file, AGENTS.md and development.md before planning implementation. v0.6.0-rc.1 implements B48–B52 in section 9f. Retain all B22–B52 functionality. B53 selection is a separate larger proposal deferred until explicitly authorized. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. v0.6.0-rc.2 implements B48–B52 in section 9f. Retain all B22–B52 functionality. B53 selection is a separate larger proposal deferred until explicitly authorized. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 

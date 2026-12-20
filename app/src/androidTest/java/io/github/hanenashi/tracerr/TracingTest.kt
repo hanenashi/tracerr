@@ -1137,6 +1137,11 @@ class TracingTest {
         assertArrayEquals(atFit, render())
         view.restoreWorkspace(ProjectWorkspace(zoom = 3f, angle = 37f, centerX = 30f, centerY = 20f))
         view.pixelGrid = false
+        val moderateZoom = render()
+        view.pixelGrid = true
+        assertArrayEquals(moderateZoom, render())
+        view.restoreWorkspace(ProjectWorkspace(zoom = 6f, angle = 37f, centerX = 30f, centerY = 20f))
+        view.pixelGrid = false
         val before = render()
         val anchor = floatArrayOf(30f, 20.5f).also(view::documentToScreen)
         view.pixelGrid = true
@@ -1151,6 +1156,23 @@ class TracingTest {
         val center = floatArrayOf(30.5f, 20.5f).also(view::documentToScreen)
         assertEquals(Color.WHITE, after[center[1].toInt() * 360 + center[0].toInt()])
         assertArrayEquals(anchor, floatArrayOf(30f, 20.5f).also(view::documentToScreen), .001f)
+        // Navigation hides the grid, restoring it on release or cancellation.
+        view.historyTaps = false
+        view.immersiveTap = false
+        val first = Contact(0, 120f, 180f)
+        val second = Contact(1, 240f, 180f)
+        repeat(2) { attempt ->
+            send(view, MotionEvent.ACTION_DOWN, first)
+            send(view, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), first, second)
+            assertArrayEquals(before, render())
+            if (attempt == 0) {
+                send(view, MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), first, second)
+                send(view, MotionEvent.ACTION_UP, first)
+            } else {
+                send(view, MotionEvent.ACTION_CANCEL, first, second)
+            }
+            assertArrayEquals(after, render())
+        }
         assertTrue(bitmap.pixels().all { it == Color.WHITE })
         assertFalse(doc.canUndo)
     }
