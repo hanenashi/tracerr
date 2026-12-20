@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.hanenashi.tracerr"
         minSdk = 28
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.5.0-rc.1"
+        versionCode = 9
+        versionName = "0.5.0-rc.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 }

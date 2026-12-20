@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
 Updated: 2026-12-20
-Status: M1, M2 and B22–B47 are implemented. v0.5.0-rc.1 (versionCode 8) adds the contiguous bucket tool with 0–20 px gap closure and drawing-layer reference selection. All 35 API 35 instrumentation tests passed. Physical-device testing of the new release is pending.
+Status: M1, M2 and B22–B47 are implemented. v0.5.0-rc.2 (versionCode 9) includes the contiguous bucket tool with 0–20 px gap closure and drawing-layer reference selection. All 36 API 35 instrumentation tests passed. Physical-device testing of the new release is pending.
 
 ## 1. Purpose
 
@@ -545,7 +545,9 @@ Retain all 22 v0.3.0-rc.2 tests, M1–M3 pixel integrity, project save/load reli
   drawing layers and excluding the base-photo identity). The selected
   visible unlocked layer receives the opaque fill. Four-connected scanline
   traversal leaves other pixels and other layers intact.
-- Gap closure is an app preference from 0–20 document px. For g > 0, open
+- Gap closure is an app preference from 0–20 document px. Drag the toolbar
+  Gap readout horizontally (one pixel per 5 dp), or tap it for settings.
+  Cancelled drags restore the prior setting; release remembers the adjusted value. For g > 0, open
   the matching-region mask with a reflected (g+1)-pixel square filter,
   equivalent to closing the binary barrier mask. A straight gap of width
   g can close; diagonal and irregular geometry is approximate. The

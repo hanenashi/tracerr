@@ -157,10 +157,14 @@ class MainActivity : Activity() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
         size = bottom.button("1 px", "Brush diameter in document pixels", ::showSize)
-        enableSizeDrag()
+        enableValueDrag(size, { true }, { canvas.diameter }, { canvas.diameter = it },
+            ::rememberDiameter, canvas::beginSizePreview, canvas::endSizePreview)
         sampleSource = bottom.button("Photo", "Eyedropper source") {
             if (canvas.tool == TracingView.Tool.BUCKET) showBucketOptions() else showPickerSource()
         }
+        enableValueDrag(sampleSource, { canvas.tool == TracingView.Tool.BUCKET }, { bucketGap },
+            { bucketGap = it.coerceIn(0, BucketFill.MAX_GAP) },
+            { preferences.edit().putInt("bucketGap", bucketGap).apply() })
         angle = bottom.button("0°", "Reset rotation to zero") { canvas.rotateTo(0f) }
         angle.setOnLongClickListener { showAngles(); true }
         fit = bottom.iconButton(ToolbarIcon.Glyph.FIT, "Fit canvas and reset rotation", canvas::fitAndReset)
@@ -587,46 +591,58 @@ class MainActivity : Activity() {
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility") // A tap routes through performClick to the accessible exact entry.
-    private fun enableSizeDrag() {
+    @SuppressLint("ClickableViewAccessibility") // Taps use the existing accessible click action.
+    private fun enableValueDrag(
+        control: Button, enabledForTool: () -> Boolean, value: () -> Int,
+        update: (Int) -> Unit, persist: () -> Unit,
+        beginPreview: () -> Unit = {}, endPreview: () -> Unit = {},
+    ) {
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var origin = 0f
-        var originalDiameter = 1
+        var original = 0
         var dragging = false
+        var tracking = false
         var cancelled = false
         fun finish(cancel: Boolean) {
-            if (cancel) canvas.diameter = originalDiameter
-            canvas.endSizePreview()
-            size.isPressed = false
+            if (cancel) update(original)
+            endPreview()
+            control.isPressed = false
             refresh()
         }
-        size.setOnTouchListener { view, event ->
-            if (!view.isEnabled) return@setOnTouchListener false
+        control.setOnTouchListener { view, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                if (!view.isEnabled || !enabledForTool()) return@setOnTouchListener false
+                view.parent.requestDisallowInterceptTouchEvent(true)
+                origin = event.rawX
+                original = value()
+                dragging = false
+                cancelled = false
+                tracking = true
+                control.isPressed = true
+                beginPreview()
+                return@setOnTouchListener true
+            }
+            if (!tracking) return@setOnTouchListener false
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    view.parent.requestDisallowInterceptTouchEvent(true)
-                    origin = event.rawX
-                    originalDiameter = canvas.diameter
-                    dragging = false
-                    cancelled = false
-                    size.isPressed = true
-                    canvas.beginSizePreview()
-                }
                 MotionEvent.ACTION_MOVE -> if (!cancelled) {
                     val dx = event.rawX - origin
                     dragging = dragging || kotlin.math.abs(dx) >= slop
                     if (dragging) {
-                        canvas.diameter = originalDiameter + (dx / dp(5)).roundToInt()
+                        update(original + (dx / dp(5)).roundToInt())
                         refresh()
                     }
                 }
                 MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                    if (!cancelled) finish(cancel = true)
                     cancelled = true
-                    finish(cancel = true)
+                    if (event.actionMasked == MotionEvent.ACTION_CANCEL) tracking = false
                 }
-                MotionEvent.ACTION_UP -> if (!cancelled) {
-                    finish(cancel = false)
-                    if (dragging) rememberDiameter() else size.performClick()
+                MotionEvent.ACTION_UP -> {
+                    tracking = false
+                    if (!cancelled) {
+                        finish(cancel = false)
+                        if (dragging) persist() else control.performClick()
+                    }
                 }
             }
             true
@@ -1242,7 +1258,7 @@ class MainActivity : Activity() {
             optionsParams.width = optionsWidth
             sampleSource.layoutParams = optionsParams
         }
-        sampleSource.contentDescription = if (filling) "Bucket settings · Gap $bucketGap pixels" else "Eyedropper source"
+        sampleSource.contentDescription = if (filling) "Bucket settings · Gap $bucketGap pixels. Tap for settings or drag horizontally." else "Eyedropper source"
         sampleSource.setLabel(if (filling) "Gap ${bucketGap}px" else (when (canvas.pickerSource) {
             EyedropperLoupe.Source.PHOTO -> "Photo"
             EyedropperLoupe.Source.SELECTED -> "Layer"

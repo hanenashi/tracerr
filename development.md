@@ -442,3 +442,19 @@
   remain pending.
 - APK versionCode 8, v2 signature verified. SHA-256
   8a559c5d6847bfca903cab2daf42a1e7ba1c9062361fa3e6f1f4bd31998aaef7.
+
+### v0.5.0-rc.2 — drag-adjustable bucket gap
+
+- The lower-toolbar Gap readout uses the same horizontal gesture as brush
+  size: one gap pixel per 5 dp of motion, clamped to 0–20. The label changes
+  live, release persists the value, and multitouch or cancellation restores
+  the old value. A tap still opens bucket options; eyedropper tap behavior
+  is retained. No fill or history edit is created by the adjustment.
+- Shared the existing brush-size gesture implementation and preserved its
+  live preview and exact-entry tap. Direct implementation under Tokebako.
+- All 36 API 35 tests passed, including real control dispatch testing of
+  live updates, persistence, bounds, cancellation, tap settings and no edit.
+  An emulator touch smoke test dragged Gap 6 to 12 and back to 6.
+  Build, lint and APK signature verification passed.
+- APK versionCode 9, SHA-256
+  3b5ec209c1fad555de9acfb1587ec74867a1a0196cc9baebba2f6a57b7ccc4cc.

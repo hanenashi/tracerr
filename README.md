@@ -100,7 +100,8 @@ With only your intended test handset or emulator available to ADB, run:
   layers and retained off-canvas content, and can be undone.
 - **Bucket fill** in the lower tool bar fills a connected exact-colour region
   on the selected visible, unlocked layer when you release the finger. Tap
-  **Gap** or hold the bucket icon for settings. Choose Selected layer for
+  **Gap** or hold the bucket icon for settings, or drag the Gap readout
+  horizontally to adjust the gap directly. Choose Selected layer for
   ordinary fill or Visible drawing layers for boundaries on other visible
   layers, excluding the base photo. Set gap closure from 0–20 document px
   to bridge breaks temporarily; large settings may close narrow passages.

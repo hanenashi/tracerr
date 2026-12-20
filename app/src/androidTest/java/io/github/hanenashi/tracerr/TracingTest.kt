@@ -308,6 +308,63 @@ class TracingTest {
     }
 
     @Test
+    fun bucketGapDragUpdatesClampsCancelsAndKeepsTapSettings() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("tracing", Context.MODE_PRIVATE)
+        val oldGap = prefs.getInt("bucketGap", 0)
+        try {
+            prefs.edit().putInt("bucketGap", 3).commit()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val decor = activity.window.decorView
+                    val view = decor.descendants().filterIsInstance<TracingView>().first()
+                    val doc = reference(activity)
+                    view.open(doc)
+                    view.onChanged()
+                    decor.descendants().first { it.contentDescription?.startsWith("Bucket fill ·") == true }.performClick()
+                }
+                scenario.onActivity { activity ->
+                    val decor = activity.window.decorView
+                    val gap = decor.descendants().filterIsInstance<android.widget.Button>()
+                        .first { it.contentDescription?.startsWith("Bucket settings ·") == true }
+                    val density = activity.resources.displayMetrics.density
+                    val start = SystemClock.uptimeMillis()
+                    fun event(action: Int, dx: Float = 0f) {
+                        val motion = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                            gap.width / 2f + dx * density, gap.height / 2f, 0)
+                        try { assertTrue(gap.dispatchTouchEvent(motion)) }
+                        finally { motion.recycle() }
+                    }
+                    event(MotionEvent.ACTION_DOWN)
+                    event(MotionEvent.ACTION_MOVE, 25f)
+                    assertEquals("Gap 8px", gap.text)
+                    assertEquals(3, prefs.getInt("bucketGap", 0))
+                    event(MotionEvent.ACTION_UP, 25f)
+                    assertEquals(8, prefs.getInt("bucketGap", 0))
+                    event(MotionEvent.ACTION_DOWN)
+                    event(MotionEvent.ACTION_MOVE, 150f)
+                    assertEquals("Gap 20px", gap.text)
+                    event(MotionEvent.ACTION_CANCEL)
+                    assertEquals("Gap 8px", gap.text)
+                    assertEquals(8, prefs.getInt("bucketGap", 0))
+                    event(MotionEvent.ACTION_DOWN)
+                    event(MotionEvent.ACTION_MOVE, -150f)
+                    event(MotionEvent.ACTION_UP, -150f)
+                    assertEquals("Gap 0px", gap.text)
+                    assertEquals(0, prefs.getInt("bucketGap", 0))
+                    event(MotionEvent.ACTION_DOWN)
+                    event(MotionEvent.ACTION_UP)
+                    assertTrue(decor.descendants().any { it.contentDescription == "Gap closure" })
+                    val doc = decor.descendants().filterIsInstance<TracingView>().first().document
+                    assertFalse(checkNotNull(doc).canUndo)
+                }
+            }
+        } finally {
+            prefs.edit().putInt("bucketGap", oldGap).commit()
+        }
+    }
+
+    @Test
     fun bucketClosesGapsAcrossMegapixelRegion() {
         val side = 1024
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
