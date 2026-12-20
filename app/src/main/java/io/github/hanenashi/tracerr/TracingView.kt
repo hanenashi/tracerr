@@ -25,7 +25,7 @@ internal class TracingView(
     initialPencilDiameter: Int = 1,
     initialEraserDiameter: Int = 1,
 ) : View(context) {
-    enum class Tool { PENCIL, ERASER, EYEDROPPER }
+    enum class Tool { PENCIL, ERASER, EYEDROPPER, BUCKET }
     enum class OffsetDirection { ABOVE, BELOW, LEFT, RIGHT }
 
     companion object {
@@ -82,6 +82,7 @@ internal class TracingView(
     var onViewportChanged: () -> Unit = {}
     var onSampled: (Int) -> Unit = {}
     var onEmptySample: () -> Unit = {}
+    var onBucketRequested: (Int, Int) -> Unit = { _, _ -> }
     var onCannotDraw: () -> Unit = {}
     var onEditChanged: () -> Unit = {}
     var onEditPreviewChanged: () -> Unit = {}
@@ -404,7 +405,7 @@ internal class TracingView(
                 } else {
                     updateCursor(event.x, event.y, event.getToolType(0))
                 }
-                if (draft == null && tool != Tool.EYEDROPPER) {
+                if (draft == null && (tool == Tool.PENCIL || tool == Tool.ERASER)) {
                     waitingForDrag = previewOffset && offset > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
                     startX = event.x
                     startY = event.y
@@ -448,6 +449,8 @@ internal class TracingView(
                     continueTouch(doc, event, releasing = true)
                     if (tool == Tool.EYEDROPPER) {
                         loupe.colour?.let(onSampled) ?: onEmptySample()
+                    } else if (tool == Tool.BUCKET) {
+                        if (doc.bounds.contains(cursorX, cursorY)) onBucketRequested(cursorX, cursorY)
                     } else {
                         doc.finishStroke(commit = true)
                     }
@@ -666,7 +669,7 @@ internal class TracingView(
             loupe.drawFootprint(canvas, densityScale / scale)
             return
         }
-        val size = diameter
+        val size = if (tool == Tool.BUCKET) 1 else diameter
         if (size != footprintDiameter) updateFootprint(size)
         val save = canvas.save()
         canvas.translate(cursorX.toFloat(), cursorY.toFloat())

@@ -76,3 +76,9 @@ details p { margin: 10px 0 2px; }
   .section { padding-block: 40px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (min-width: 941px) {
+  .features .feature:last-child {
+    grid-column: 1 / -1;
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+}

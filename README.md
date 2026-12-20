@@ -98,7 +98,15 @@ With only your intended test handset or emulator available to ADB, run:
   The panel shows the resulting pixel dimensions before applying. Resize
   uses nearest-neighbour resampling across all layers, including locked
   layers and retained off-canvas content, and can be undone.
-- **Fill layer** (bucket icon) fills an empty unlocked selected layer with the
+- **Bucket fill** in the lower tool bar fills a connected exact-colour region
+  on the selected visible, unlocked layer when you release the finger. Tap
+  **Gap** or hold the bucket icon for settings. Choose Selected layer for
+  ordinary fill or Visible drawing layers for boundaries on other visible
+  layers, excluding the base photo. Set gap closure from 0–20 document px
+  to bridge breaks temporarily; large settings may close narrow passages.
+  Filling can be cancelled while processing, and Undo restores the previous
+  layer in one step.
+- **Fill layer** (bucket icon in Layers) fills an empty unlocked selected layer with the
   current opaque colour across the current canvas. Move it below your drawing
   and include it in PNG for a solid background. Undo restores the empty layer.
 - Export PNG from the folder menu. The output contains visible layers marked

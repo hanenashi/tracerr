@@ -398,3 +398,47 @@
   Direct Tokebako workflow, no delegation or stronger model.
 - APK versionCode 7, v2 signature verified. SHA-256
   5f2c68f1627553687840e1e8d595d731d72e824aa311e3248c9a54bf8a015b3b.
+
+## v0.5.0-rc.1 — B47 contiguous bucket fill
+
+- Owner authorized implementation of the prior gap-closure proposal. Added
+  a dedicated lower-toolbar bucket with current colour and shared drawing
+  offset. Tap/drag to aim, release to request one fill. Multitouch navigation,
+  shortcut behavior and ongoing-stroke cancellation are preserved. Long
+  press or the Gap control opens persisted 0–20 document-pixel gap closure
+  and reference source choices. Existing whole-layer Fill is retained.
+- Selected-layer source matches exact document-aligned RGBA at full layer
+  opacity (transparent pixels equivalent). Visible drawing source composites
+  visible drawing layers with their opacity and excludes the base-photo
+  identity; export inclusion and locks do not affect reference boundaries.
+  Fill modifies only the selected visible unlocked target.
+- Four-connected scanline flood traverses a temporary byte mask. Closing the
+  barrier uses square morphology with a (g+1)-pixel kernel, implemented as
+  four running-sum passes over the matching-region mask. The original
+  nonmatching pixels stay protected. The value is approximate on diagonal
+  and irregular contours and can block narrow passages. Zero is ordinary
+  flood fill. Full colour-tolerance controls and full region preview remain
+  possible future refinements.
+- Background computation checks cancellation, stages an ordinary raster,
+  and commits on the UI thread only while the revision, bounds and target
+  still agree. Only changed runs are written. Existing aligned raster and
+  straight source are copied/reused where possible; for transformed targets
+  nearest-neighbour baking retains the union of off-canvas and current
+  bounds. A single history entry restores previous raster and placement.
+  Working memory is checked and the span stack grows within the remaining
+  budget; an oversized/complex fill fails without touching the document.
+- Direct implementation and checks under Tokebako. No delegated sessions
+  or Astra escalation. All 28 prior tests passed; 33 after the initial
+  bucket pass, 34 including randomized comparison to a four-connected
+  reference, and 35 after the megapixel case. Covered exact regions, 0–3 px
+  gap closure, locked sources, photo exclusion, cancellation and stale
+  preparation, transformed/cropped target retention, gestures, undo/redo
+  and project round trip. Final debug build and lint passed.
+- API 35 actual UI opened a test project with a five-pixel gap. Gap 0
+  filled the connected exterior; undo and gap 6 contained the fill while
+  the black contour and its gap remained intact. Verified settings, source
+  selection, compact toolbar, release-to-fill and current-app screenshot
+  for the Czech guide. Actual handset and very large/complex fill latency
+  remain pending.
+- APK versionCode 8, v2 signature verified. SHA-256
+  8a559c5d6847bfca903cab2daf42a1e7ba1c9062361fa3e6f1f4bd31998aaef7.

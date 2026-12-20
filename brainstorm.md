@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
 Updated: 2026-12-20
-Status: M1, M2 and B22–B46 are implemented. v0.4.0-rc.2 (versionCode 7) incorporates the post-M3 handset refinement pass and 200 px/dp limits, with 28 passing API 35 instrumentation tests. Hands-on validation of the new release is pending. No elaborate autosave/recovery system or movable toolbox is requested.
+Status: M1, M2 and B22–B47 are implemented. v0.5.0-rc.1 (versionCode 8) adds the contiguous bucket tool with 0–20 px gap closure and drawing-layer reference selection. All 35 API 35 instrumentation tests passed. Physical-device testing of the new release is pending.
 
 ## 1. Purpose
 
@@ -511,7 +511,7 @@ Retain all 22 v0.3.0-rc.2 tests, M1–M3 pixel integrity, project save/load reli
 - Owner requested a maximum drawing/eyedropper offset of 200 dp and independent
   pencil/eraser diameters from 1 to 200 document pixels. Preserve exact raster
   and preview geometry, zero offset, and existing saved settings.
-- Future bucket/flood fill with configurable gap closure (discussion only).
+- B47 bucket/flood fill with configurable gap closure (authorized following the discussion).
   Current B46 fills an entire empty layer. A contiguous bucket should fill
   the region connected to a tapped pixel in document coordinates, with an
   undoable opaque colour edit and the usual lock and memory safeguards.
@@ -534,11 +534,38 @@ Retain all 22 v0.3.0-rc.2 tests, M1–M3 pixel integrity, project save/load reli
   sampling and a responsive preview/cancel flow require a separate engineering
   pass, especially for large photos and memory limits. Retain a bounded
   working mask, compute off the UI thread and commit one history edit only
-  after successful completion. No implementation requested yet.
+  after successful completion. The owner subsequently authorized implementation.
+
+### B47 implementation decisions (v0.5.0-rc.1)
+
+- Dedicated bucket tool samples a document pixel on single-finger release
+  with the drawing offset. The settings panel offers Selected layer (exact
+  RGBA with transparent pixels equivalent, ignoring display opacity) and
+  Visible drawing layers (normal compositing, including visible locked
+  drawing layers and excluding the base-photo identity). The selected
+  visible unlocked layer receives the opaque fill. Four-connected scanline
+  traversal leaves other pixels and other layers intact.
+- Gap closure is an app preference from 0–20 document px. For g > 0, open
+  the matching-region mask with a reflected (g+1)-pixel square filter,
+  equivalent to closing the binary barrier mask. A straight gap of width
+  g can close; diagonal and irregular geometry is approximate. The
+  original nonmatching pixels are always protected. A too-large setting
+  can block legitimate narrow channels or exclude the seed; use a smaller
+  setting or undo and retry.
+- Computation runs on the existing I/O executor with cancellable delayed
+  progress. A prepared raster is installed on the UI thread only if the
+  document, bounds, selected editable layer and revision still match. One
+  undo restores the previous raster and placement. The app retains crop,
+  off-canvas data, transforms, layer metadata and project compatibility.
+  It bounds working memory and dynamically grows the scanline stack within
+  the available allocation budget. Whole-layer fill remains available.
+- Cursor preview shows the seed; a full region preview and adjustable colour
+  tolerance remain future interaction options. Large or very complex fills
+  may fail safely under the current allocation limit.
 
 ## 10. CLI handoff
 
-Read this file, AGENTS.md and development.md before planning implementation. v0.4.0-rc.1 implements B43–B46 in section 9d. retain all B22–B46 functionality and 28 tests during subsequent authorized work. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. v0.5.0-rc.1 implements B43–B47 in sections 9d–9e. Retain all B22–B47 functionality during subsequent authorized work. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 

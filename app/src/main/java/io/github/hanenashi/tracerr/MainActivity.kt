@@ -35,6 +35,8 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
@@ -52,6 +54,7 @@ class MainActivity : Activity() {
     private lateinit var pencil: Button
     private lateinit var eraser: Button
     private lateinit var picker: Button
+    private lateinit var bucket: Button
     private lateinit var swatch: View
     private lateinit var size: Button
     private lateinit var angle: Button
@@ -75,6 +78,9 @@ class MainActivity : Activity() {
     private val swatchColor = GradientDrawable()
     private var photoPalette = PhotoPalette.fallback
     private var busy = false
+    private var bucketCancellation: AtomicBoolean? = null
+    private var bucketGap = 0
+    private var bucketSource = BucketFill.Source.LAYER
     private var pickerOpen = false
     private var projectUri: Uri? = null
     private var savedRevision = 0L
@@ -84,6 +90,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        bucketGap = preferences.getInt("bucketGap", 0).coerceIn(0, BucketFill.MAX_GAP)
+        bucketSource = BucketFill.Source.entries.getOrElse(preferences.getInt("bucketSource", 0)) { BucketFill.Source.LAYER }
         canvas = TracingView(
             this, preferences.getInt("pencilDiameter", 1), preferences.getInt("eraserDiameter", 1),
         ).apply {
@@ -136,6 +144,8 @@ class MainActivity : Activity() {
         eraser = bottom.iconButton(ToolbarIcon.Glyph.ERASER, "Eraser") { selectTool(TracingView.Tool.ERASER) }
         picker = bottom.iconButton(ToolbarIcon.Glyph.PICK, "Pick colour") { selectTool(TracingView.Tool.EYEDROPPER) }
         picker.setOnLongClickListener { showPickerSource(); true }
+        bucket = bottom.iconButton(ToolbarIcon.Glyph.FILL, "Bucket fill") { selectTool(TracingView.Tool.BUCKET) }
+        bucket.setOnLongClickListener { selectTool(TracingView.Tool.BUCKET); showBucketOptions(); true }
         swatch = FrameLayout(this).apply {
             val size = dp(22)
             addView(View(this@MainActivity).apply { background = swatchColor },
@@ -148,7 +158,9 @@ class MainActivity : Activity() {
         }
         size = bottom.button("1 px", "Brush diameter in document pixels", ::showSize)
         enableSizeDrag()
-        sampleSource = bottom.button("Photo", "Eyedropper source", ::showPickerSource)
+        sampleSource = bottom.button("Photo", "Eyedropper source") {
+            if (canvas.tool == TracingView.Tool.BUCKET) showBucketOptions() else showPickerSource()
+        }
         angle = bottom.button("0°", "Reset rotation to zero") { canvas.rotateTo(0f) }
         angle.setOnLongClickListener { showAngles(); true }
         fit = bottom.iconButton(ToolbarIcon.Glyph.FIT, "Fit canvas and reset rotation", canvas::fitAndReset)
@@ -226,6 +238,7 @@ class MainActivity : Activity() {
             })
         }
         canvas.onEmptySample = { notify("Point at a nontransparent pixel in the chosen source.") }
+        canvas.onBucketRequested = ::startBucket
         refresh()
     }
 
@@ -698,6 +711,78 @@ class MainActivity : Activity() {
         showPanel("Colour", panel, heightDp = paletteHeight)
     }
 
+    private fun showBucketOptions() {
+        val content = dialogContent()
+        content.addView(TextView(this).apply { text = "Boundary source" })
+        val row = toolbar()
+        val buttons = ArrayList<Button>()
+        for (source in BucketFill.Source.entries) {
+            buttons.add(row.button(source.label, "Bucket source · ${source.label}") {
+                bucketSource = source
+                preferences.edit().putInt("bucketSource", source.ordinal).apply()
+                buttons.forEachIndexed { index, button -> button.mark(index == source.ordinal) }
+                refresh()
+            }.apply { mark(bucketSource == source) })
+        }
+        content.addView(row)
+        content.slider("Gap closure", "px", 0, BucketFill.MAX_GAP, bucketGap) {
+            bucketGap = it
+            preferences.edit().putInt("bucketGap", it).apply()
+            refresh()
+        }
+        content.addView(TextView(this).apply {
+            text = "Zero keeps every opening. Larger values close small breaks in a temporary boundary. The drawing layers are preserved."
+        })
+        showPanel("Bucket fill", content, heightDp = 270)
+    }
+
+    private fun startBucket(x: Int, y: Int) {
+        if (busy) return
+        val doc = canvas.document ?: return
+        val layer = doc.selected
+        doc.bucketProblem(layer)?.let { notify(it); return }
+        if (layer == null) return
+        val cancellation = AtomicBoolean()
+        bucketCancellation = cancellation
+        val color = canvas.color
+        val source = bucketSource
+        val gap = bucketGap
+        busy = true
+        canvas.cancelInteraction()
+        refresh()
+        val progress = AlertDialog.Builder(this).setTitle("Bucket fill")
+            .setMessage("Finding connected pixels…")
+            .setNegativeButton("Cancel") { _, _ -> cancellation.set(true) }
+            .setOnCancelListener { cancellation.set(true) }
+            .create()
+        // Show the progress panel only for longer fills, to avoid flicker on small ones.
+        val showProgress = Runnable { if (busy && bucketCancellation === cancellation && !cancellation.get() && !isFinishing && !isDestroyed) progress.show() }
+        root.postDelayed(showProgress, 180)
+        io.execute {
+            val result = try {
+                Result.success(doc.prepareBucket(layer, x, y, color, source, gap, cancellation::get))
+            } catch (error: Exception) {
+                Result.failure(error)
+            } catch (_: OutOfMemoryError) {
+                Result.failure(java.io.IOException("There isn’t enough memory for this fill."))
+            }
+            runOnUiThread {
+                root.removeCallbacks(showProgress)
+                if (progress.isShowing) progress.dismiss()
+                if (isDestroyed || isFinishing || cancellation.get() || canvas.document !== doc) {
+                    result.getOrNull()?.discard()
+                } else result.fold({ prepared ->
+                    if (prepared != null && !prepared.commit()) notify("The layer or canvas changed. Try the fill again.")
+                }, { error ->
+                    if (error !is CancellationException) notify((error as? java.io.IOException)?.message ?: "Could not fill the region.")
+                })
+                bucketCancellation = null
+                busy = false
+                if (!isDestroyed && !isFinishing) updateDocument()
+            }
+        }
+    }
+
     private fun showPickerSource() {
         val content = dialogContent()
         for (source in EyedropperLoupe.Source.entries) {
@@ -1143,14 +1228,22 @@ class MainActivity : Activity() {
         canvasTools.isEnabled = active && idle
         undo.isEnabled = active && idle && doc?.canUndo == true
         redo.isEnabled = active && idle && doc?.canRedo == true
-        for (control in listOf(layers, pencil, eraser, picker, size, angle, fit)) control.isEnabled = active && idle
+        for (control in listOf(layers, pencil, eraser, picker, bucket, size, angle, fit, sampleSource)) control.isEnabled = active && idle
         settings.isEnabled = idle
         immersiveButton.isEnabled = active && idle
         val sampling = canvas.tool == TracingView.Tool.EYEDROPPER
-        size.visibility = if (sampling) View.GONE else View.VISIBLE
-        swatch.visibility = if (canvas.tool == TracingView.Tool.PENCIL) View.VISIBLE else View.GONE
-        sampleSource.visibility = if (sampling) View.VISIBLE else View.GONE
-        sampleSource.setLabel((when (canvas.pickerSource) {
+        val filling = canvas.tool == TracingView.Tool.BUCKET
+        size.visibility = if (sampling || filling) View.GONE else View.VISIBLE
+        swatch.visibility = if (canvas.tool == TracingView.Tool.PENCIL || filling) View.VISIBLE else View.GONE
+        sampleSource.visibility = if (sampling || filling) View.VISIBLE else View.GONE
+        val optionsWidth = dp(if (filling) 56 else 96)
+        val optionsParams = sampleSource.layoutParams as LinearLayout.LayoutParams
+        if (optionsParams.width != optionsWidth) {
+            optionsParams.width = optionsWidth
+            sampleSource.layoutParams = optionsParams
+        }
+        sampleSource.contentDescription = if (filling) "Bucket settings · Gap $bucketGap pixels" else "Eyedropper source"
+        sampleSource.setLabel(if (filling) "Gap ${bucketGap}px" else (when (canvas.pickerSource) {
             EyedropperLoupe.Source.PHOTO -> "Photo"
             EyedropperLoupe.Source.SELECTED -> "Layer"
             EyedropperLoupe.Source.COMPOSITE -> "Visible"
@@ -1161,6 +1254,8 @@ class MainActivity : Activity() {
         pencil.mark(canvas.tool == TracingView.Tool.PENCIL)
         eraser.mark(canvas.tool == TracingView.Tool.ERASER)
         picker.mark(canvas.tool == TracingView.Tool.EYEDROPPER)
+        bucket.mark(filling)
+        bucket.contentDescription = "Bucket fill · Touch and hold for settings"
         picker.contentDescription = "Pick colour · ${canvas.pickerSource.label}. Touch and hold to choose source."
         refreshAngle()
         angle.mark(canvas.rotationLocked)
@@ -1295,7 +1390,7 @@ class MainActivity : Activity() {
             panel != null -> closePanel()
             canvas.edit != null -> canvas.discardEdit()
             immersive -> toggleImmersive()
-            busy -> Unit
+            busy -> bucketCancellation?.set(true)
             else -> confirmReplacement { finish() }
         }
     }
@@ -1311,6 +1406,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterBack?.invoke()
+        bucketCancellation?.set(true)
         io.shutdown()
         super.onDestroy()
     }

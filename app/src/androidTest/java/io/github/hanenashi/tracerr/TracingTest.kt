@@ -248,6 +248,201 @@ class TracingTest {
     }
 
     @Test
+    fun bucketClosesOnlyGapsWithinConfiguredWidth() {
+        val image = Bitmap.createBitmap(17, 17, Bitmap.Config.ARGB_8888)
+        for (x in 3..13) {
+            image.setPixel(x, 3, Color.BLACK)
+            image.setPixel(x, 13, Color.BLACK)
+        }
+        for (y in 3..13) {
+            image.setPixel(3, y, Color.BLACK)
+            image.setPixel(13, y, Color.BLACK)
+        }
+        for (x in 7..9) image.setPixel(x, 3, Color.TRANSPARENT)
+        fun region(gap: Int) = BucketFill.region(image, 8, 8, gap) { false }
+        assertEquals(BucketFill.FILLED, region(0)[0])
+        assertEquals(BucketFill.FILLED, region(2)[0])
+        val closed = region(3)
+        assertEquals(BucketFill.FILLED, closed[8 * 17 + 8])
+        assertTrue(closed[0] != BucketFill.FILLED)
+        assertTrue(closed[3 * 17 + 8] != BucketFill.FILLED)
+        assertTrue(closed[4 * 17 + 3] != BucketFill.FILLED)
+        assertEquals(Color.TRANSPARENT, image.getPixel(8, 3))
+        image.recycle()
+    }
+
+    @Test
+    fun bucketScanlinesMatchFourConnectedReferenceOnIrregularRegions() {
+        val random = kotlin.random.Random(321)
+        val width = 41
+        val height = 29
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        repeat(40) {
+            val colors = IntArray(width * height) { if (random.nextInt(4) == 0) Color.BLACK else Color.TRANSPARENT }
+            bitmap.setPixels(colors, 0, width, 0, 0, width, height)
+            val seed = random.nextInt(colors.size)
+            val target = colors[seed]
+            val visited = BooleanArray(colors.size)
+            val queue = ArrayDeque<Int>()
+            visited[seed] = true
+            queue.add(seed)
+            while (queue.isNotEmpty()) {
+                val index = queue.removeFirst()
+                val x = index % width
+                val y = index / width
+                for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
+                    val nx = x + dx
+                    val ny = y + dy
+                    if (nx !in 0 until width || ny !in 0 until height) continue
+                    val next = ny * width + nx
+                    if (!visited[next] && colors[next] == target) {
+                        visited[next] = true
+                        queue.add(next)
+                    }
+                }
+            }
+            val actual = BucketFill.region(bitmap, seed % width, seed / width, 0) { false }
+            for (index in colors.indices) assertEquals(visited[index], actual[index] == BucketFill.FILLED)
+        }
+        bitmap.recycle()
+    }
+
+    @Test
+    fun bucketClosesGapsAcrossMegapixelRegion() {
+        val side = 1024
+        val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val paint = android.graphics.Paint().apply { color = Color.BLACK }
+        val canvas = Canvas(bitmap)
+        canvas.drawRect(100f, 100f, 510f, 101f, paint)
+        canvas.drawRect(522f, 100f, 901f, 101f, paint)
+        canvas.drawRect(100f, 900f, 901f, 901f, paint)
+        canvas.drawRect(100f, 100f, 101f, 901f, paint)
+        canvas.drawRect(900f, 100f, 901f, 901f, paint)
+        val result = BucketFill.region(bitmap, 500, 500, 12) { false }
+        assertEquals(BucketFill.FILLED, result[500 * side + 500])
+        assertTrue(result[0] != BucketFill.FILLED)
+        assertTrue(result[100 * side + 515] != BucketFill.FILLED)
+        bitmap.recycle()
+    }
+
+    @Test
+    fun bucketUsesVisibleDrawingBoundaryAndCommitsOnlyTargetLayer() = onUi { context ->
+        val photoRaster = Bitmap.createBitmap(15, 15, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.BLUE)
+            setPixel(7, 7, Color.RED)
+        }
+        val lines = Bitmap.createBitmap(15, 15, Bitmap.Config.ARGB_8888)
+        for (x in 3..11) {
+            lines.setPixel(x, 3, Color.BLACK)
+            lines.setPixel(x, 11, Color.BLACK)
+        }
+        for (y in 3..11) {
+            lines.setPixel(3, y, Color.BLACK)
+            lines.setPixel(11, y, Color.BLACK)
+        }
+        lines.setPixel(7, 3, Color.TRANSPARENT)
+        val originalLines = lines.pixels()
+        val photo = DrawingLayer("Photo", RasterLayer(15, 15, photoRaster), locked = true)
+        val reference = DrawingLayer("Lines", RasterLayer(15, 15, lines), locked = true, exportIncluded = false)
+        val target = DrawingLayer("Colour", RasterLayer(15, 15), opacity = 80)
+        val doc = DrawingDocument.restore(15, 15, listOf(photo, reference, target), 2, 0)
+        val pending = checkNotNull(doc.prepareBucket(target, 7, 7, Color.GREEN, BucketFill.Source.DRAWING, 1))
+        assertEquals(null, target.raster.content)
+        assertFalse(doc.canUndo)
+        assertTrue(pending.commit())
+        assertEquals(Color.GREEN, target.pixel(7, 7))
+        assertEquals(Color.TRANSPARENT, target.pixel(0, 0))
+        assertEquals(Color.TRANSPARENT, target.pixel(7, 3))
+        assertArrayEquals(originalLines, lines.pixels())
+        assertEquals(Color.RED, photo.pixel(7, 7))
+        assertEquals(80, target.opacity)
+        doc.undo()
+        assertEquals(null, target.raster.content)
+        doc.redo()
+        assertEquals(Color.GREEN, target.pixel(7, 7))
+        val file = File.createTempFile("bucket-", ".tracerr", context.cacheDir)
+        try {
+            ProjectFile.write(file, doc, ProjectWorkspace())
+            assertEquals(Color.GREEN, ProjectFile.read(file).document.selected?.pixel(7, 7))
+        } finally { file.delete() }
+    }
+
+    @Test
+    fun bucketExactColorNoOpLocksCancellationAndStalePreparation() = onUi { context ->
+        val bitmap = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.RED)
+        for (y in 0 until 10) bitmap.setPixel(5, y, Color.BLUE)
+        val layer = DrawingLayer("Ink", RasterLayer(10, 10, bitmap))
+        val doc = DrawingDocument.restore(10, 10, listOf(layer), 0, -1)
+        assertEquals(null, doc.prepareBucket(layer, 2, 2, Color.RED, BucketFill.Source.LAYER, 0))
+        assertFalse(doc.canUndo)
+        val pending = checkNotNull(doc.prepareBucket(layer, 2, 2, Color.GREEN, BucketFill.Source.LAYER, 0))
+        doc.setLocked(layer, true)
+        assertFalse(pending.commit())
+        assertTrue(runCatching { doc.prepareBucket(layer, 2, 2, Color.GREEN, BucketFill.Source.LAYER, 0) }.isFailure)
+        doc.undo()
+        val revision = doc.revision
+        var calls = 0
+        assertTrue(runCatching {
+            doc.prepareBucket(layer, 2, 2, Color.GREEN, BucketFill.Source.LAYER, 0) { ++calls > 4 }
+        }.exceptionOrNull() is java.util.concurrent.CancellationException)
+        assertEquals(revision, doc.revision)
+        assertEquals(Color.RED, layer.pixel(2, 2))
+        assertTrue(checkNotNull(doc.prepareBucket(layer, 2, 2, Color.GREEN, BucketFill.Source.LAYER, 0)).commit())
+        assertEquals(Color.GREEN, layer.pixel(0, 0))
+        assertEquals(Color.BLUE, layer.pixel(5, 2))
+        assertEquals(Color.RED, layer.pixel(9, 0))
+        doc.undo()
+        assertEquals(Color.RED, layer.pixel(2, 2))
+    }
+
+    @Test
+    fun bucketRetainsOffCanvasPixelsAndRestoresTransform() = onUi { context ->
+        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val placement = LayerPlacement(1f, 1f, 2f, 90f)
+        val layer = DrawingLayer("Ink", RasterLayer(4, 4, bitmap), placement = placement)
+        val doc = DrawingDocument.restore(20, 20, listOf(layer), 0, -1)
+        assertTrue(doc.crop(Rect(8, 8, 17, 17)))
+        val retained = layer.pixel(2, 2)
+        assertEquals(Color.RED, retained)
+        assertTrue(checkNotNull(doc.prepareBucket(layer, 12, 12, Color.GREEN, BucketFill.Source.LAYER, 0)).commit())
+        assertEquals(Color.GREEN, layer.pixel(12, 12))
+        assertEquals(retained, layer.pixel(2, 2))
+        assertEquals(Color.TRANSPARENT, layer.pixel(18, 18))
+        doc.undo()
+        assertEquals(placement, layer.placement)
+        assertEquals(Color.TRANSPARENT, layer.pixel(12, 12))
+    }
+
+    @Test
+    fun bucketGestureUsesOffsetAndNeverFillsWithTwoFingers() = onUi { context ->
+        val doc = reference(context)
+        val view = TracingView(context).apply {
+            layout(0, 0, 360, 360)
+            open(doc)
+            tool = TracingView.Tool.BUCKET
+            offset = 20
+            rotateTo(37f)
+        }
+        val received = ArrayList<Pair<Int, Int>>()
+        view.onBucketRequested = { x, y -> received.add(x to y) }
+        val target = floatArrayOf(30.5f, 20.5f).also(view::documentToScreen)
+        tap(view, target[0], target[1] + 20 * context.resources.displayMetrics.density)
+        assertEquals(listOf(30 to 20), received)
+        val first = Contact(1, 140f, 150f)
+        val second = Contact(2, 220f, 150f)
+        send(view, MotionEvent.ACTION_DOWN, first)
+        send(view, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), first, second)
+        send(view, MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), first, second)
+        send(view, MotionEvent.ACTION_UP, first)
+        assertEquals(1, received.size)
+        send(view, MotionEvent.ACTION_DOWN, first)
+        send(view, MotionEvent.ACTION_CANCEL, first)
+        assertEquals(1, received.size)
+        assertFalse(doc.canUndo)
+    }
+
+    @Test
     fun binaryRasterUndoAndRedoAcrossTileBoundaries() {
         val layer = RasterLayer(65, 65)
         val ink = 0xff4d3822.toInt()

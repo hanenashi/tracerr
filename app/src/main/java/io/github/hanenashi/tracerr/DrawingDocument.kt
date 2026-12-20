@@ -166,6 +166,142 @@ internal class DrawingDocument private constructor(
         return true
     }
 
+    /** Prepared on the I/O thread; installed only on the UI thread. */
+    class BucketEdit internal constructor(private val applyEdit: () -> Boolean, private val image: Bitmap) {
+        private var finished = false
+
+        fun commit(): Boolean {
+            check(!finished)
+            finished = true
+            val applied = applyEdit()
+            if (!applied) image.recycle()
+            return applied
+        }
+
+        fun discard() {
+            if (!finished) {
+                finished = true
+                image.recycle()
+            }
+        }
+    }
+
+    fun bucketProblem(layer: DrawingLayer?): String? = when {
+        layer == null || layer !in stack || layer !== selected -> "Select a drawing layer first."
+        layer.locked -> "Unlock the selected layer to fill it."
+        !layer.visible -> "Show the selected layer to fill it."
+        stroke != null -> "Finish the current stroke first."
+        else -> null
+    }
+
+    fun prepareBucket(
+        layer: DrawingLayer, x: Int, y: Int, color: Int, source: BucketFill.Source,
+        gap: Int, cancelled: () -> Boolean = { false },
+    ): BucketEdit? {
+        bucketProblem(layer)?.let { throw IOException(it) }
+        val currentBounds = Rect(bounds)
+        if (!currentBounds.contains(x, y)) return null
+        val checkpoint = revision
+        val before = layer.pixelState()
+        val extent = Rect(currentBounds)
+        if (before.raster.content != null) {
+            extent.union(before.placement.extent(before.raster.width, before.raster.height))
+        }
+        val area = width.toLong() * height
+        // The reference bitmap is recycled before the target is allocated. Reserve
+        // the masks, larger working bitmap, output buffer, and worst-case queue growth.
+        val working = area * 6 + 4L * extent.width() * extent.height()
+        val available = Runtime.getRuntime().maxMemory() * 4 / 5 - stack.sumOf { it.bytes } - history.bytes
+        val queueLimit = minOf(area, (available - working) / 8).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (extent.width() !in 1..8192 || extent.height() !in 1..8192 || queueLimit < 1) {
+            throw IOException("This fill would exceed the image or memory limit.")
+        }
+        BucketFill.checkCancelled(cancelled)
+        val reference = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            density = Bitmap.DENSITY_NONE
+        }
+        val mask = try {
+            val target = Canvas(reference)
+            target.translate(-currentBounds.left.toFloat(), -currentBounds.top.toFloat())
+            val paint = Paint().apply { isFilterBitmap = false }
+            if (source == BucketFill.Source.LAYER) {
+                renderLayer(target, before.raster, before.placement, paint)
+            } else {
+                for (item in stack) {
+                    BucketFill.checkCancelled(cancelled)
+                    if (!item.visible || item === importedPhoto || item.opacity == 0) continue
+                    paint.alpha = opacityByte(item)
+                    renderLayer(target, item.raster, item.placement, paint)
+                }
+            }
+            BucketFill.region(reference, x - currentBounds.left, y - currentBounds.top, gap, queueLimit, cancelled)
+        } finally {
+            reference.recycle()
+        }
+        BucketFill.checkCancelled(cancelled)
+        if (mask[(y - currentBounds.top) * width + x - currentBounds.left] != BucketFill.FILLED) {
+            throw IOException("The gap setting closes this area. Try a smaller gap.")
+        }
+
+        val original = before.raster.content
+        val copyAligned = original != null && before.placement.pixelAligned &&
+            before.placement.extent(before.raster.width, before.raster.height) == extent
+        val image = if (copyAligned) checkNotNull(original!!.copy(Bitmap.Config.ARGB_8888, true))
+            else Bitmap.createBitmap(extent.width(), extent.height(), Bitmap.Config.ARGB_8888)
+        image.density = Bitmap.DENSITY_NONE
+        var keep = false
+        try {
+            if (!copyAligned) {
+                val target = Canvas(image)
+                target.translate(-extent.left.toFloat(), -extent.top.toFloat())
+                renderLayer(target, before.raster, before.placement, Paint().apply { isFilterBitmap = false })
+            }
+            val paintColor = color or android.graphics.Color.BLACK
+            val row = IntArray(width)
+            val paintRow = IntArray(width) { paintColor }
+            val offsetX = currentBounds.left - extent.left
+            val offsetY = currentBounds.top - extent.top
+            var changed = false
+            for (line in 0 until height) {
+                BucketFill.checkCancelled(cancelled)
+                image.getPixels(row, 0, width, offsetX, offsetY + line, width, 1)
+                val maskOffset = line * width
+                var column = 0
+                while (column < width) {
+                    if (mask[maskOffset + column] != BucketFill.FILLED || row[column] == paintColor) {
+                        column++
+                        continue
+                    }
+                    val start = column++
+                    while (column < width && mask[maskOffset + column] == BucketFill.FILLED && row[column] != paintColor) column++
+                    image.setPixels(paintRow, 0, width, offsetX + start, offsetY + line, column - start, 1)
+                    changed = true
+                }
+            }
+            BucketFill.checkCancelled(cancelled)
+            if (!changed) return null
+            val after = PixelState(RasterLayer(extent.width(), extent.height(), image),
+                if (copyAligned) before.source else null, LayerPlacement(extent.left.toFloat(), extent.top.toFloat()))
+            val edit = BucketEdit({
+                if (revision != checkpoint || bounds != currentBounds || bucketProblem(layer) != null ||
+                    layer.raster !== before.raster) false
+                else {
+                    layer.restore(after)
+                    history.record(EditHistory.Edit(
+                        maxOf(before.bytes(), after.bytes()),
+                        undo = { layer.restore(before) },
+                        redo = { layer.restore(after) },
+                    ))
+                    true
+                }
+            }, image)
+            keep = true
+            return edit
+        } finally {
+            if (!keep) image.recycle()
+        }
+    }
+
     fun mergeDownProblem(top: DrawingLayer): String? {
         val index = stack.indexOf(top)
         if (index <= 0) return "There is no layer underneath."
