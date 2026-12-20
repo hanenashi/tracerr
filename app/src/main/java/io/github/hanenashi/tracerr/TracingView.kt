@@ -358,6 +358,7 @@ internal class TracingView(
             cursorOnScreen[0] = cursorX + .5f
             cursorOnScreen[1] = cursorY + .5f
             viewport.matrix.mapPoints(cursorOnScreen)
+            loupe.drawIndicator(canvas, viewport.matrix, width, height, cursorOnScreen)
             loupe.draw(canvas, width, height, fingerX, fingerY, cursorOnScreen[0], cursorOnScreen[1])
         }
     }

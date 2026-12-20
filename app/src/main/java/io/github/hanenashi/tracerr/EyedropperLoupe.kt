@@ -30,6 +30,10 @@ internal class EyedropperLoupe(private val density: Float) {
     private var lastY = Float.NaN
     private var sampleSize = 1
     private val footprint = Path()
+    private val corners = FloatArray(8)
+    private val screenCorners = FloatArray(8)
+    private val indicator = Path()
+    private var hasFootprint = false
     private val placement = Matrix()
     private val samples = IntArray(SIDE * SIDE)
     private var lastSource: Source? = null
@@ -50,6 +54,7 @@ internal class EyedropperLoupe(private val density: Float) {
         val docY = floor(y).toInt()
         val radius = size / 2
         footprint.rewind()
+        hasFootprint = false
         if (source == Source.COMPOSITE) {
             label = "Visible composite"
             val save = sampleCanvas.save()
@@ -58,8 +63,7 @@ internal class EyedropperLoupe(private val density: Float) {
             doc.render(sampleCanvas, bitmapPaint)
             sampleCanvas.restoreToCount(save)
             bitmap.getPixels(samples, 0, SIDE, 0, 0, SIDE, SIDE)
-            footprint.addRect((docX - radius).toFloat(), (docY - radius).toFloat(),
-                (docX + radius + 1).toFloat(), (docY + radius + 1).toFloat(), Path.Direction.CW)
+            setFootprint(docX - radius, docY - radius, docX + radius + 1, docY + radius + 1)
         } else {
             val layer = if (source == Source.PHOTO) doc.importedPhoto ?: doc.selected else doc.selected
             label = if (source == Source.PHOTO && doc.importedPhoto != null) "Photo" else "Selected layer"
@@ -70,9 +74,7 @@ internal class EyedropperLoupe(private val density: Float) {
                 val localX = floor(point[0]).toInt()
                 val localY = floor(point[1]).toInt()
                 layer.placement.writeMatrix(placement, layer.raster.width, layer.raster.height)
-                footprint.addRect((localX - radius).toFloat(), (localY - radius).toFloat(),
-                    (localX + radius + 1).toFloat(), (localY + radius + 1).toFloat(), Path.Direction.CW)
-                footprint.transform(placement)
+                setFootprint(localX - radius, localY - radius, localX + radius + 1, localY + radius + 1, placement)
                 for (row in 0 until SIDE) for (column in 0 until SIDE) {
                     val lx = localX + column - MID
                     val ly = localY + row - MID
@@ -104,6 +106,80 @@ internal class EyedropperLoupe(private val density: Float) {
         colourLabel = colour?.let { "#%06X".format(Locale.ROOT, it and 0xffffff) } ?: "Transparent"
     }
 
+    private fun setFootprint(left: Int, top: Int, right: Int, bottom: Int, transform: Matrix? = null) {
+        corners[0] = left.toFloat(); corners[1] = top.toFloat()
+        corners[2] = right.toFloat(); corners[3] = top.toFloat()
+        corners[4] = right.toFloat(); corners[5] = bottom.toFloat()
+        corners[6] = left.toFloat(); corners[7] = bottom.toFloat()
+        transform?.mapPoints(corners)
+        footprint.moveTo(corners[0], corners[1])
+        for (index in 2 until corners.size step 2) footprint.lineTo(corners[index], corners[index + 1])
+        footprint.close()
+        hasFootprint = true
+    }
+
+    fun mapSampleRegion(viewport: Matrix, output: FloatArray): Boolean {
+        if (!hasFootprint || lastSource == null) return false
+        viewport.mapPoints(output, corners)
+        return true
+    }
+
+    /** Screen-space glyph sits outside the true, transformed sampling rectangle. */
+    fun drawIndicator(canvas: Canvas, viewport: Matrix, width: Int, height: Int, center: FloatArray) {
+        if (!mapSampleRegion(viewport, screenCorners)) return
+        center[0] = (screenCorners[0] + screenCorners[4]) / 2
+        center[1] = (screenCorners[1] + screenCorners[5]) / 2
+        val signX = if (center[0] > width - 36 * density) -1f else 1f
+        val signY = if (center[1] < 36 * density) 1f else -1f
+        val corner = (0..6 step 2).maxBy { screenCorners[it] * signX + screenCorners[it + 1] * signY }
+        val edge = kotlin.math.hypot(screenCorners[2] - screenCorners[0], screenCorners[3] - screenCorners[1])
+        val tiny = edge < 8f * density
+        val tipX = if (tiny) center[0] + signX * 7f * density else screenCorners[corner] + signX * 2f * density
+        val tipY = if (tiny) center[1] + signY * 7f * density else screenCorners[corner + 1] + signY * 2f * density
+
+        indicator.rewind()
+        if (tiny) {
+            // Four detached marks locate a tiny region while the actual outline stays true-sized.
+            val near = 5f * density
+            val far = 9f * density
+            indicator.moveTo(center[0] - far, center[1]); indicator.lineTo(center[0] - near, center[1])
+            indicator.moveTo(center[0] + near, center[1]); indicator.lineTo(center[0] + far, center[1])
+            indicator.moveTo(center[0], center[1] - far); indicator.lineTo(center[0], center[1] - near)
+            indicator.moveTo(center[0], center[1] + near); indicator.lineTo(center[0], center[1] + far)
+            drawContrast(canvas, indicator, density)
+        }
+        val save = canvas.save()
+        canvas.translate(tipX, tipY)
+        canvas.scale(signX * density, -signY * density)
+        indicator.rewind()
+        indicator.moveTo(0f, 0f)
+        indicator.lineTo(2f, -5f)
+        indicator.lineTo(13f, -16f)
+        indicator.lineTo(11f, -18f)
+        indicator.lineTo(14f, -21f)
+        indicator.lineTo(21f, -14f)
+        indicator.lineTo(18f, -11f)
+        indicator.lineTo(16f, -13f)
+        indicator.lineTo(5f, -2f)
+        indicator.close()
+        indicator.moveTo(13f, -16f); indicator.lineTo(16f, -13f)
+        drawContrast(canvas, indicator, 1f)
+        canvas.restoreToCount(save)
+    }
+
+    private fun drawContrast(canvas: Canvas, path: Path, unit: Float) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = Color.BLACK
+        paint.strokeWidth = 3.6f * unit
+        canvas.drawPath(path, paint)
+        paint.color = Color.WHITE
+        paint.strokeWidth = 1.5f * unit
+        canvas.drawPath(path, paint)
+        paint.style = Paint.Style.FILL
+    }
+
     fun drawFootprint(canvas: Canvas, stroke: Float) {
         paint.style = Paint.Style.STROKE
         paint.color = Color.BLACK
@@ -117,6 +193,7 @@ internal class EyedropperLoupe(private val density: Float) {
 
     fun clear() {
         lastSource = null
+        hasFootprint = false
         colour = null
     }
 
@@ -127,7 +204,7 @@ internal class EyedropperLoupe(private val density: Float) {
         val grid = minOf(117f * density, width - 2 * margin, height - footer - 2 * margin)
         if (grid < 54f * density) return
         val totalHeight = grid + footer
-        val gap = 30f * density
+        val gap = 42f * density
         val above = min(fingerY, targetY) - gap - totalHeight
         val below = maxOf(fingerY, targetY) + gap
         val right = maxOf(fingerX, targetX) + gap

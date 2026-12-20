@@ -559,6 +559,34 @@ class TracingTest {
     }
 
     @Test
+    fun pickerRegionFollowsTransformedSourceGridAndViewport() = onUi { context ->
+        val raster = Bitmap.createBitmap(5, 5, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        val placement = LayerPlacement(10f, 12f, 2f, 37f)
+        val layer = DrawingLayer("Photo", RasterLayer(5, 5, raster), locked = true, visible = false, placement = placement)
+        val doc = DrawingDocument.restore(40, 40, listOf(layer), 0, 0)
+        val transform = android.graphics.Matrix()
+        placement.writeMatrix(transform, 5, 5)
+        val target = floatArrayOf(2.5f, 2.5f).also(transform::mapPoints)
+        val viewport = android.graphics.Matrix().apply { setScale(3f, 3f); postRotate(19f); postTranslate(50f, 60f) }
+        val loupe = EyedropperLoupe(context.resources.displayMetrics.density)
+        for (size in listOf(1, 3, 5)) {
+            loupe.update(doc, EyedropperLoupe.Source.PHOTO, target[0], target[1], size)
+            assertEquals(Color.GREEN, loupe.colour)
+            val low = (2 - size / 2).toFloat()
+            val high = (3 + size / 2).toFloat()
+            val expected = floatArrayOf(low, low, high, low, high, high, low, high)
+            transform.mapPoints(expected)
+            viewport.mapPoints(expected)
+            val actual = FloatArray(8)
+            assertTrue(loupe.mapSampleRegion(viewport, actual))
+            assertArrayEquals(expected, actual, .01f)
+        }
+        loupe.clear()
+        assertFalse(loupe.mapSampleRegion(viewport, FloatArray(8)))
+        assertFalse(doc.canUndo)
+    }
+
+    @Test
     fun colourPanelAppliesHexAndPersistsOnlyExplicitPresetOverrides() = onUi { context ->
         val prefs = context.getSharedPreferences("test-colours", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
