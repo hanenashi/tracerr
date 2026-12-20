@@ -180,6 +180,74 @@ class TracingTest {
     }
 
     @Test
+    fun emptyLayerFillUsesCurrentBoundsAndPreservesExportAndHistory() = onUi { context ->
+        val doc = reference(context)
+        val photo = checkNotNull(doc.importedPhoto)
+        val tracing = checkNotNull(doc.selected)
+        assertTrue(doc.beginStroke(22, 18, 1, Color.RED))
+        doc.finishStroke(true)
+        assertTrue(doc.crop(Rect(10, 8, 40, 28)))
+        val fill = doc.add()
+        val previous = LayerPlacement(2f, 3f, 1.5f, 37f)
+        assertTrue(doc.transform(fill, previous))
+        val ink = 0xff8563a1.toInt()
+        doc.setLocked(fill, true)
+        assertFalse(doc.fill(fill, ink))
+        doc.setLocked(fill, false)
+        assertTrue(doc.fill(fill, ink))
+        assertEquals(LayerPlacement(10f, 8f), fill.placement)
+        assertEquals(30, fill.raster.width)
+        assertEquals(20, fill.raster.height)
+        assertTrue(fill.raster.bitmap.pixels().all { it == ink })
+        assertFalse(doc.fill(fill, Color.WHITE))
+        doc.undo()
+        assertEquals(previous, fill.placement)
+        assertEquals(null, fill.raster.content)
+        doc.redo()
+        assertTrue(fill.raster.bitmap.pixels().all { it == ink })
+        doc.reorder(fill, -1)
+        assertFalse(photo.exportIncluded)
+        val file = File.createTempFile("fill-", ".png", context.cacheDir)
+        val project = File.createTempFile("fill-", ".tracerr", context.cacheDir)
+        try {
+            doc.export(context.contentResolver, Uri.fromFile(file))
+            var png = BitmapFactory.decodeFile(file.path)
+            assertTrue(png.pixels().all { Color.alpha(it) == 255 })
+            assertEquals(Color.RED, png.getPixel(12, 10))
+            assertEquals(ink, png.getPixel(0, 0))
+            doc.setExportIncluded(fill, false)
+            doc.export(context.contentResolver, Uri.fromFile(file))
+            png = BitmapFactory.decodeFile(file.path)
+            assertEquals(Color.TRANSPARENT, png.getPixel(0, 0))
+            assertEquals(Color.RED, png.getPixel(12, 10))
+            doc.setExportIncluded(fill, true)
+            ProjectFile.write(project, doc, ProjectWorkspace())
+            val loaded = ProjectFile.read(project).document
+            assertEquals(ink, loaded.selected?.pixel(0, 0))
+            assertEquals(Color.RED, loaded.layers.first { it.name == tracing.name }.pixel(12, 10))
+        } finally {
+            file.delete()
+            project.delete()
+        }
+    }
+
+    @Test
+    fun fillRejectsRetainedPixelsAndAllowsFullyErasedLayer() = onUi { context ->
+        val doc = reference(context)
+        val layer = checkNotNull(doc.selected)
+        assertTrue(doc.beginStroke(0, 0, 1, Color.RED))
+        doc.finishStroke(true)
+        assertTrue(doc.crop(Rect(10, 10, 40, 30)))
+        assertFalse(doc.fill(layer, Color.BLUE))
+        assertTrue(doc.crop(Rect(0, 0, 60, 40)))
+        assertTrue(doc.beginStroke(0, 0, 1, 0))
+        doc.finishStroke(true)
+        assertTrue(doc.fill(layer, Color.BLUE))
+        doc.undo()
+        assertTrue(layer.raster.isEmpty())
+    }
+
+    @Test
     fun binaryRasterUndoAndRedoAcrossTileBoundaries() {
         val layer = RasterLayer(65, 65)
         val ink = 0xff4d3822.toInt()

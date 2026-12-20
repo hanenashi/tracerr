@@ -137,6 +137,35 @@ internal class DrawingDocument private constructor(
         return true
     }
 
+    fun fillProblem(layer: DrawingLayer): String? {
+        if (layer !in stack || layer !== selected) return "Select an empty layer first."
+        if (layer.locked) return "Unlock the selected layer to fill it."
+        if (stroke != null) return "Finish the current stroke first."
+        if (!layer.raster.isEmpty()) return "Fill is available only on empty layers."
+        if (!canAllocate(width, height)) return "There isn’t enough memory to fill this canvas."
+        return null
+    }
+
+    fun fill(layer: DrawingLayer, color: Int): Boolean {
+        if (fillProblem(layer) != null) return false
+        val before = layer.pixelState()
+        val raster = RasterLayer(width, height)
+        try {
+            raster.bitmap.eraseColor(color or android.graphics.Color.BLACK)
+        } catch (_: OutOfMemoryError) {
+            raster.content?.recycle()
+            return false
+        }
+        val after = PixelState(raster, null, LayerPlacement(bounds.left.toFloat(), bounds.top.toFloat()))
+        layer.restore(after)
+        history.record(EditHistory.Edit(
+            maxOf(before.bytes(), after.bytes()),
+            undo = { layer.restore(before) },
+            redo = { layer.restore(after) },
+        ))
+        return true
+    }
+
     fun mergeDownProblem(top: DrawingLayer): String? {
         val index = stack.indexOf(top)
         if (index <= 0) return "There is no layer underneath."

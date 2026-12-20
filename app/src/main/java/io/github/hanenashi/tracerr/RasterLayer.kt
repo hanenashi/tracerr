@@ -25,6 +25,18 @@ internal class RasterLayer(val width: Int, val height: Int, initial: Bitmap? = n
     val canUndo get() = history.canUndo
     val canRedo get() = history.canRedo
 
+    /** Includes retained pixels outside the current canvas. */
+    fun isEmpty(): Boolean {
+        val image = content ?: return true
+        if (!image.hasAlpha()) return false
+        val row = IntArray(width)
+        for (y in 0 until height) {
+            image.getPixels(row, 0, width, 0, y, width, 1)
+            if (row.any { it ushr 24 != 0 }) return false
+        }
+        return true
+    }
+
     fun begin(x: Int, y: Int, diameter: Int, color: Int, clip: Rect = Rect(0, 0, width, height)) {
         check(active == null)
         val ink = if (color == 0) 0 else color or 0xff000000.toInt()

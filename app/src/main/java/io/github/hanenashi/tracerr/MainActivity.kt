@@ -412,7 +412,7 @@ class MainActivity : Activity() {
             "Open photo or project" to ::choosePhoto,
             "Save project" to { chooseSave() },
             "Save project as…" to { chooseSave(true) },
-            "Export transparent PNG" to ::chooseExport,
+            "Export PNG" to ::chooseExport,
         ))
     }
 
@@ -850,6 +850,16 @@ class MainActivity : Activity() {
                 actions.iconButton(ToolbarIcon.Glyph.TRANSFORM, "Transform selected layer") {
                     closePanel(); canvas.beginTransform(selected)
                 }.isEnabled = !selected.locked
+                val fillProblem = doc.fillProblem(selected)
+                actions.iconButton(ToolbarIcon.Glyph.FILL, "Fill layer") {
+                    if (fillProblem != null) notify(fillProblem)
+                    else if (!doc.fill(selected, canvas.color)) notify("Could not allocate the filled layer.")
+                    updateDocument(); rebuild()
+                }.apply {
+                    isEnabled = fillProblem == null
+                    tooltipText = fillProblem ?: "Fill layer"
+                    if (fillProblem != null) contentDescription = "Fill layer · $fillProblem"
+                }
                 actions.iconButton(ToolbarIcon.Glyph.MERGE, "Merge down") {
                     val problem = doc.mergeDownProblem(selected)
                     if (problem != null) notify(problem)
@@ -873,6 +883,7 @@ class MainActivity : Activity() {
                     ))
                 }
                 footer.addView(actions)
+                if (fillProblem != null) footer.addView(TextView(this).apply { text = fillProblem; textSize = 11f })
                 val opacityRow = toolbar()
                 val opacityLabel = opacityRow.button("Opacity ${selected.opacity}%", "Set layer opacity") {
                     var opacity = selected.opacity
