@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
 Updated: 2026-12-20
-Status: M1, M2 and B22–B42 are implemented. Latest baseline v0.3.0-rc.2 (versionCode 5) includes M3 reliability fixes and 22 passing API 35 instrumentation tests; the owner has supplied new handset feedback. Proposed next pass B43–B46 is recorded in section 9d, awaiting implementation authorization. No elaborate autosave/recovery system or movable toolbox is requested.
+Status: M1, M2 and B22–B46 are implemented. v0.4.0-rc.1 (versionCode 6) incorporates the post-M3 handset refinement pass and 27 passing API 35 instrumentation tests. Hands-on validation of the new release is pending. No elaborate autosave/recovery system or movable toolbox is requested.
 
 ## 1. Purpose
 
@@ -447,7 +447,7 @@ Retain all 15 rc.2 instrumentation tests and relevant M1/M2 behavior. Add focuse
 - Pick a preset, choose an arbitrary custom colour, enter an exact hex value and override a preset slot. Verify cancellation, persistence of custom presets, restoration of the active project colour, and exact opaque pencil output. Confirm the colour panel preserves the artwork position and creates no undo entry.
 - Run build, lint, relevant automated tests and emulator smoke checks; clearly distinguish actual device tests from pending handset checks. Publish a tested APK only when the next pass is authorized.
 
-## 9d. Post-M3 handset feedback — next pass B43–B46 (2026-12-20)
+## 9d. Post-M3 handset feedback — B43–B46 (implemented in v0.4.0-rc.1)
 
 Baseline: v0.3.0-rc.2 (versionCode 5), 22 passing API 35 instrumentation tests, latest reliability release commit `996fb75`. The owner has now supplied Pixel screenshots and practical feedback. This is a targeted usability pass, not an expansion into a general painting app.
 
@@ -508,7 +508,7 @@ Retain all 22 v0.3.0-rc.2 tests, M1–M3 pixel integrity, project save/load reli
 
 ## 10. CLI handoff
 
-Read this file, AGENTS.md and development.md before planning implementation. M3 v0.3.0-rc.2 is the working baseline; retain all implemented B22–B42 functionality and 22 tests. When authorized, implement only the next-pass B43–B46 in section 9d, with small testable steps. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. v0.4.0-rc.1 implements B43–B46 in section 9d. Retain all B22–B46 functionality and 27 tests during subsequent authorized work. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 

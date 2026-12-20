@@ -373,7 +373,9 @@ class MainActivity : Activity() {
             background = roundedSurface()
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
-        val popup = PopupWindow(content, minOf(dp(250), root.width - chromeInsets.left - chromeInsets.right - dp(12)), -2, true).apply {
+        val popupContent = ScrollView(this).apply { addView(content); background = roundedSurface() }
+        val height = minOf(dp(entries.size * 48 + 12), (root.height - chromeInsets.top - maxOf(chromeInsets.bottom, keyboardInset) - dp(12)).coerceAtLeast(dp(48)))
+        val popup = PopupWindow(popupContent, minOf(dp(250), root.width - chromeInsets.left - chromeInsets.right - dp(12)).coerceAtLeast(dp(96)), height, true).apply {
             setBackgroundDrawable(roundedSurface())
             isOutsideTouchable = true
             elevation = dp(8).toFloat()
@@ -675,6 +677,7 @@ class MainActivity : Activity() {
         val doc = canvas.document ?: return
         val hasPhoto = doc.importedPhoto != null
         val palette = if (hasPhoto) photoPalette else PhotoPalette.fallback
+        val paletteHeight = if (hasPhoto) 340 + (palette.size + 4) / 5 * 54 else 320
         val panel = ColourPanel(this, preferences, canvas.color, { value ->
             canvas.color = value
             closePanel()
@@ -688,8 +691,11 @@ class MainActivity : Activity() {
                     failure = "Could not generate photo colours.",
                 )
             }
-        } else null)
-        showPanel("Colour", panel, heightDp = 470)
+        } else null, onCustomChanged = { custom ->
+            panelHeightDp = if (custom) 325 else paletteHeight
+            positionChrome()
+        })
+        showPanel("Colour", panel, heightDp = paletteHeight)
     }
 
     private fun showPickerSource() {
@@ -812,6 +818,7 @@ class MainActivity : Activity() {
         val footer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         content.addView(footer)
+        fun layerPanelHeight() = (235 + doc.layers.size.coerceAtMost(6) * 48).coerceIn(285, 510)
         fun rebuild() {
             list.removeAllViews()
             footer.removeAllViews()
@@ -860,12 +867,17 @@ class MainActivity : Activity() {
                     tooltipText = fillProblem ?: "Fill layer"
                     if (fillProblem != null) contentDescription = "Fill layer · $fillProblem"
                 }
+                val mergeProblem = doc.mergeDownProblem(selected)
                 actions.iconButton(ToolbarIcon.Glyph.MERGE, "Merge down") {
                     val problem = doc.mergeDownProblem(selected)
                     if (problem != null) notify(problem)
                     else if (!doc.mergeDown(selected)) notify("Could not allocate the merged layer.")
                     updateDocument(); rebuild()
-                }.mark(doc.mergeDownProblem(selected) == null)
+                }.apply {
+                    isEnabled = mergeProblem == null
+                    tooltipText = mergeProblem ?: "Merge down"
+                    if (mergeProblem != null) contentDescription = "Merge down · $mergeProblem"
+                }
                 val more = actions.button("More", "Layer actions") {}
                 more.setOnClickListener {
                     showMenu(more, listOf(
@@ -904,9 +916,10 @@ class MainActivity : Activity() {
             val add = toolbar()
             add.button("+ Add layer", "Add drawing layer") { doc.add(); updateDocument(); rebuild(); scroll.post { scroll.fullScroll(View.FOCUS_UP) } }
             footer.addView(add)
+            if (panel != null) { panelHeightDp = layerPanelHeight(); positionChrome() }
         }
         rebuild()
-        showPanel("Layers", content, scrolling = false, heightDp = 510)
+        showPanel("Layers", content, scrolling = false, heightDp = layerPanelHeight())
     }
 
     private fun LinearLayout.toggle(label: String, initial: Boolean, update: (Boolean) -> Unit) {
@@ -972,6 +985,7 @@ class MainActivity : Activity() {
             hint = label
             setSingleLine()
             inputType = InputType.TYPE_CLASS_NUMBER
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
             setText(size.toString())
             val column = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
             column.addView(TextView(this@MainActivity).apply { text = label })
@@ -1068,6 +1082,7 @@ class MainActivity : Activity() {
             hint = label
             contentDescription = label
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
             setSingleLine()
             setText(initial.toString())
             val column = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }

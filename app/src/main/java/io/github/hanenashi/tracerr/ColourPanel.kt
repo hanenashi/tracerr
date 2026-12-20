@@ -24,6 +24,7 @@ internal class ColourPanel(
     private val onChoose: (Int) -> Unit,
     photoColours: List<Int> = PhotoPalette.fallback,
     onRegenerate: (() -> Unit)? = null,
+    onCustomChanged: (Boolean) -> Unit = {},
 ) : LinearLayout(context) {
     private val hsv = FloatArray(3)
     private var updating = false
@@ -42,7 +43,7 @@ internal class ColourPanel(
         presetGroup.addView(TextView(context).apply { text = "Photo palette" })
         for (batch in photoColours.chunked(5)) {
             val row = LinearLayout(context)
-            for ((index, color) in batch.withIndex()) {
+            for (color in batch) {
                 row.addView(View(context).apply {
                     background = colourBackground(color)
                     contentDescription = "Photo colour ${format(color)}"
@@ -89,13 +90,14 @@ internal class ColourPanel(
         val customButton = Button(context, null, android.R.attr.borderlessButtonStyle).apply {
             text = "Custom colour…"
             isAllCaps = false
-            setOnClickListener { presetGroup.visibility = GONE; customGroup.visibility = VISIBLE }
+            setOnClickListener { presetGroup.visibility = GONE; customGroup.visibility = VISIBLE; onCustomChanged(true) }
         }
         presetGroup.addView(customButton, LayoutParams(-1, dp(48)))
         val preview = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         preview.addView(swatch, LayoutParams(dp(48), dp(48)))
         hex.apply {
             setSingleLine()
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
             hint = "#RRGGBB"
             contentDescription = "RGB hex colour"
             filters = arrayOf(InputFilter.LengthFilter(7))
@@ -140,6 +142,7 @@ internal class ColourPanel(
                 setPreview(current or Color.BLACK, syncSliders = true)
                 customGroup.visibility = GONE
                 presetGroup.visibility = VISIBLE
+                onCustomChanged(false)
             }
         }, LayoutParams(0, dp(48), 1f))
         actions.addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
@@ -147,7 +150,7 @@ internal class ColourPanel(
             isAllCaps = false
             setOnClickListener {
                 if (validHex() == null) hex.error = "Enter six RGB hex digits"
-                else { customGroup.visibility = GONE; presetGroup.visibility = VISIBLE }
+                else { customGroup.visibility = GONE; presetGroup.visibility = VISIBLE; onCustomChanged(false) }
             }
         }, LayoutParams(0, dp(48), 1f))
         actions.addView(apply, LayoutParams(0, dp(48), 1.3f))

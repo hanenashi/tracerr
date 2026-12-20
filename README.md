@@ -2,7 +2,7 @@
 
 TRACERR is an offline Android app for manually tracing photos with hard,
 pixel-sharp raster tools. [Releases](https://github.com/hanenashi/tracerr/releases)
-has the latest M3 prerelease APK and checksum.
+has the latest prerelease APK and checksum.
 [Český návod a stažení](https://hanenashi.github.io/tracerr/) provides a short
 Czech introduction, download link, screenshots and user help.
 [development.md](development.md) records design decisions and validation.
@@ -51,9 +51,11 @@ With only your intended test handset or emulator available to ADB, run:
   the pencil/eraser offset are remembered independently. Area samples
   average in-bounds, nontransparent pixels weighted by alpha.
 - Tap the pencil colour swatch for presets, hue/saturation/value controls, and
-  exact RGB hex input. Apply a custom colour or tap a preset. Hold a preset
-  slot to replace it with the previewed colour for future projects. Close
-  discards an unapplied custom colour.
+  exact RGB hex input. The photo palette suggests black, white and up to
+  eight actual source colours; regenerate it after cropping or moving the
+  base photo. Personal presets stay separate. Tap **Custom colour…**, set
+  HSV or hex, then Apply colour, Cancel, or return to Presets to hold a
+  personal slot and save the preview for future projects.
 
 ## Gestures and controls
 
@@ -96,6 +98,9 @@ With only your intended test handset or emulator available to ADB, run:
   The panel shows the resulting pixel dimensions before applying. Resize
   uses nearest-neighbour resampling across all layers, including locked
   layers and retained off-canvas content, and can be undone.
+- **Fill layer** (bucket icon) fills an empty unlocked selected layer with the
+  current opaque colour across the current canvas. Move it below your drawing
+  and include it in PNG for a solid background. Undo restores the empty layer.
 - Export PNG from the folder menu. The output contains visible layers marked
   **Include in PNG**, at the current canvas dimensions and document
   orientation. The photo starts excluded. Locking an included layer leaves
@@ -108,7 +113,7 @@ TRACERR.
 ## Editable projects
 
 The folder menu offers **Open photo or project**, **Save project**, **Save
-project as…**, and **Export transparent PNG**. First Save opens Android’s
+project as…**, and **Export PNG**. First Save opens Android’s
 document picker. Further Save actions overwrite the associated file; Save As
 chooses a new destination. Before leaving or replacing a changed document,
 choose Save, Don't save, or Cancel.
@@ -124,13 +129,13 @@ Android document provider. Provider-dependent overwrite failures are reported.
 
 ## Real-device acceptance
 
-`v0.2.0-rc.2` is installed and checksum-verified on Teneichan (Pixel 10a,
-Android 17). The new M3 prerelease is pending hands-on validation.
+The owner tested M3 on Teneichan (Pixel 10a, Android 17). The latest B43–B46 release awaits hands-on validation.
 
 - Save, reopen, overwrite, Save As, and export via the device document picker;
   test dirty-document prompts and cancelled operations.
-- Verify the new capsule controls, lock glyphs, settings scroll and keyboard
-  behavior, sampling area outline, and colour panel at handset size.
+- Verify the compact menus, layer actions, settings tabs and keyboard insets,
+  fixed eyedropper indicator, photo-derived palette and custom colour panel
+  at handset size. Try a white-filled layer beneath the tracing and PNG export.
 - Try tap timing, slower finger arrivals during drawing, and pinch/rotate at
   different zooms. Confirm that aborting a stroke leaves Undo aimed at the
   last completed edit.

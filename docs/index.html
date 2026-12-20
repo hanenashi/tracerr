@@ -23,8 +23,8 @@
         <p class="eyebrow">Android · 9 a novější</p>
         <h1>Digitální<br>pauzovací papír.</h1>
         <p class="lead">Vezmi fotografii, ztlum ji a obkresli to, co tě zajímá. Kresli ostrými pixely, pracuj ve vrstvách a ulož výsledek s průhledným pozadím.</p>
-        <a class="download" href="https://github.com/hanenashi/tracerr/releases/download/v0.3.0-rc.2/TRACERR-0.3.0-rc.2-debug.apk">↓ Stáhnout APK</a>
-        <p class="version">Verze 0.3.0-rc.2 · 3,0 MB · testovací vydání<br><a href="https://github.com/hanenashi/tracerr/releases/tag/v0.3.0-rc.2">Podrobnosti k vydání a kontrolní součet</a></p>
+        <a class="download" href="https://github.com/hanenashi/tracerr/releases/download/v0.4.0-rc.1/TRACERR-0.4.0-rc.1-debug.apk">↓ Stáhnout APK</a>
+        <p class="version">Verze 0.4.0-rc.1 · 3,0 MB · testovací vydání<br><a href="https://github.com/hanenashi/tracerr/releases/tag/v0.4.0-rc.1">Podrobnosti k vydání a kontrolní součet</a></p>
         <p class="privacy">Funguje offline. Bez účtu a připojení k internetu při kreslení.</p>
       </div>
       <figure class="hero-image">
@@ -49,18 +49,18 @@
         <article>
           <span class="step">03</span>
           <h3>Ulož nebo exportuj</h3>
-          <p>V nabídce složky zvol <strong>Save project</strong> pro editovatelný soubor .tracerr. <strong>Save project as…</strong> vytvoří novou kopii. <strong>Export transparent PNG</strong> uloží kresbu do běžného PNG bez předlohy (ve výchozím nastavení).</p>
+          <p>V nabídce složky zvol <strong>Save project</strong> pro editovatelný soubor .tracerr. <strong>Save project as…</strong> vytvoří novou kopii. <strong>Export PNG</strong> uloží kresbu do běžného PNG bez předlohy (ve výchozím nastavení).</p>
         </article>
       </div>
 
       <div class="features">
         <article class="feature">
           <a class="screen" href="images/vrstvy.png"><img src="images/vrstvy.png" alt="Panel Layers se zamčenou fotografií a kreslicí vrstvou" width="1080" height="2400" loading="lazy"></a>
-          <div><h3>Vrstvy a předloha</h3><p>Ikona vrstev otevře panel <strong>Layers</strong>. Přidávej průhledné vrstvy, měň jejich pořadí, viditelnost, názvy a krytí. Zámek chrání vrstvu před úpravami. Ikonou fotografie ji rychle skryješ.</p><p>Ikona ořezu v horní liště nabízí ořez plátna a změnu rozměrů obrázku. Jednotlivé vrstvy lze přesouvat, otáčet a měnit jejich velikost v panelu vrstev.</p></div>
+          <div><h3>Vrstvy a předloha</h3><p>Ikona vrstev otevře panel <strong>Layers</strong>. Přidávej průhledné vrstvy, měň jejich pořadí, viditelnost, názvy a krytí. Zámek chrání vrstvu před úpravami. Ikonou fotografie ji rychle skryješ. Kbelík <strong>Fill layer</strong> vyplní prázdnou odemčenou vrstvu aktuální barvou; přesuň ji pod kresbu a zapni Include in PNG pro jednobarevné pozadí.</p><p>Ikona ořezu v horní liště nabízí ořez plátna a změnu rozměrů obrázku. Jednotlivé vrstvy lze přesouvat, otáčet a měnit jejich velikost v panelu vrstev.</p></div>
         </article>
         <article class="feature">
-          <a class="screen" href="images/barvy.png"><img src="images/barvy.png" alt="Panel Colour s paletou, hexadecimální hodnotou a ovládáním odstínu" width="1080" height="2400" loading="lazy"></a>
-          <div><h3>Barvy a kapátko</h3><p>Klepni na barevný čtvereček vedle tužky a gumy. Vyber předvolbu nebo vlastní barvu pomocí odstínu, sytosti, jasu či HEX kódu. Vlastní barvu potvrď tlačítkem <strong>Apply colour</strong> dole v posuvném panelu. Podrž předvolbu a uložíš do ní právě zobrazenou barvu.</p><p>Kapátko ukazuje živou zvětšenou oblast pixelů. V jeho nabídce nastav zdroj a vzorek 1 × 1, 3 × 3 nebo 5 × 5 pixelů. Uvolněním prstu potvrdíš barvu.</p></div>
+          <a class="screen" href="images/barvy.png"><img src="images/barvy.png" alt="Panel Colour s barvami z fotografie a osobními předvolbami" width="1080" height="2400" loading="lazy"></a>
+          <div><h3>Barvy a kapátko</h3><p>Klepni na barevný čtvereček vedle tužky a gumy. Vyber barvu z automatické palety fotografie nebo ze svých předvoleb. Volba Regenerate photo palette paletu obnoví po změně předlohy. Klepni na <strong>Custom colour…</strong> pro vlastní odstín, sytost, jas nebo HEX kód. Barvu potvrď Apply colour; přes Presets se vrať k paletě a podrž vlastní předvolbu, pokud ji chceš nahradit.</p><p>Kapátko ukazuje živou zvětšenou oblast pixelů. V jeho nabídce nastav zdroj a vzorek 1 × 1, 3 × 3 nebo 5 × 5 pixelů. Uvolněním prstu potvrdíš barvu.</p></div>
         </article>
       </div>
     </section>
@@ -82,7 +82,7 @@
           <details><summary>Prst mi zakrývá místo, kde kreslím.</summary><p>V nastavení (ozubené kolo) uprav <strong>Finger offset</strong> a směr posunu kurzoru. S aktivní volbou <strong>Preview offset strokes</strong> rychlé klepnutí udělá tečku, pohyb zahájí tah a dlouhé podržení bez pohybu umožní náhled bez kreslení. Kapátko má vlastní nastavení posunu.</p></details>
           <details><summary>Proč nejde kreslit?</summary><p>V panelu Layers vyber viditelnou, odemčenou kreslicí vrstvu. Pokud žádnou nemáš, použij Add layer. Zvol tužku nebo gumu.</p></details>
           <details><summary>Jak pokračovat v kresbě později?</summary><p>Ulož projekt ve formátu .tracerr a příště jej otevři přes složku. Obnoví se vrstvy, barva a pohled. Historie kroků zpět a pixely mimo uložené plátno se neukládají. Automatické ukládání zatím není k dispozici.</p></details>
-          <details><summary>Jak exportovat kresbu bez fotografie?</summary><p>V Layers zkontroluj, že kreslicí vrstvy jsou viditelné a mají zapnuté <strong>Include in PNG</strong>. U fotografie je volba ve výchozím nastavení vypnutá. Poté použij Export transparent PNG v nabídce složky.</p></details>
+          <details><summary>Jak exportovat kresbu bez fotografie?</summary><p>V Layers zkontroluj, že kreslicí vrstvy jsou viditelné a mají zapnuté <strong>Include in PNG</strong>. U fotografie je volba ve výchozím nastavení vypnutá. Poté použij Export PNG v nabídce složky.</p></details>
         </div>
       </div>
       <p class="feedback">Něco nefunguje nebo máš nápad? <a href="https://github.com/hanenashi/tracerr/issues">Napiš na GitHub Issues</a> a přidej verzi aplikace, popis a případně snímek obrazovky.</p>

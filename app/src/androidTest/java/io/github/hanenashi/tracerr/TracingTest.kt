@@ -977,6 +977,34 @@ class TracingTest {
         }
     }
 
+    @Test
+    fun longLayerListKeepsEssentialActionsInReach() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val decor = activity.window.decorView
+                val view = decor.descendants().filterIsInstance<TracingView>().first()
+                val doc = reference(activity)
+                repeat(25) { doc.add() }
+                view.open(doc)
+                view.onChanged()
+                decor.descendants().first { it.contentDescription == "Show layers" }.performClick()
+            }
+            scenario.onActivity { activity ->
+                val decor = activity.window.decorView
+                for (label in listOf("Add drawing layer", "Set layer opacity", "Fill layer")) {
+                    val control = decor.descendants().first { it.contentDescription == label }
+                    val rect = Rect()
+                    assertTrue(label, control.getGlobalVisibleRect(rect))
+                    assertEquals(label, control.height, rect.height())
+                }
+                val include = decor.descendants().filterIsInstance<android.widget.Switch>().first { it.text == "Include in PNG" }
+                val visible = Rect()
+                assertTrue(include.getGlobalVisibleRect(visible))
+                assertEquals(include.height, visible.height())
+            }
+        }
+    }
+
     private fun View.descendants(): Sequence<View> = sequence {
         yield(this@descendants)
         if (this@descendants is ViewGroup) {

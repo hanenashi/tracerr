@@ -319,3 +319,64 @@
   Open. The original document and dirty state survived the cancelled and
   failed operations; successful Save cleared the checkpoint warning.
   The Czech Pages download link tracks rc.2.
+
+## 2026-12-20 — post-M3 B43–B46, v0.4.0-rc.1
+
+- Pulled owner brief 792dcb2. Retrieved the new 640 × 640 RGBA icon from
+  Teneichan over SSH and preserved it in assets/tracerr-icon-new.png.
+  Resampled with Lanczos to 48/72/96/144/192 px, retaining the alpha channel,
+  and replaced all Android launcher densities and the Czech site icon.
+  The prior icon and drawing fixtures are retained. The prescribed phone
+  screenshot folder contained only an unrelated May screenshot; used the
+  written handset feedback and actual emulator captures for this pass.
+- B43: rounded charcoal menus and dialogs, paired bounds/resize fields,
+  compact layer rows with selected highlight and eye/lock icons, fixed
+  layer-action/opacity/PNG/Add footer, and scrolling layer list. Settings
+  Tools/Gestures/New photo tabs retain preferences; directions use compact
+  choices. Personal and photo swatches are visible before opening a
+  separate custom HSV/hex view. Cancel discards a draft, Presets returns
+  with the preview available for explicit long-press slot override, and
+  Apply colour chooses it. Safe insets and dynamic panel heights preserve
+  the canvas anchor; landscape and keyboard may require body scrolling.
+- B44: sampling keeps the actual mapped 1/3/5-pixel outline. A contrasting
+  fixed screen-space eyedropper points to its corner and detached locator
+  marks aid subpixel targets. The loupe remains aligned to the sampled
+  region; no changes to the averaged colour or gesture arbitration.
+- B45: on import/reopen and explicit Regenerate, sample at most 128 × 128
+  source pixels from the inverse-mapped current canvas region. Reject
+  transparent and out-of-canvas pixel centers, weight by alpha, and group
+  into 16 × 16 × 16 RGB bins; choose an actual sampled pixel nearest each
+  weighted bin mean. Rank up to eight distinct candidates by minimum RGB
+  distance from chosen swatches times the fourth root of population weight,
+  enforcing minimum separation of 28 RGB units. Black/white are fixed.
+  Low-colour/missing-photo cases use fewer swatches. Bounded grid sampling
+  is approximate for very narrow or highly transformed regions, and
+  dominant colours may omit small accents. Import and regenerate run on
+  the existing I/O executor. Personal overrides, colour and history stay
+  independent.
+- B46: bucket fills only an unlocked, selected, completely transparent
+  layer. All retained pixels are checked, including off-canvas content;
+  existing bitmap rows are scanned without allocating a second raster.
+  Fill uses current bounds and opaque drawing RGB, resets placement to
+  the canvas origin, respects allocation limits, and restores the old
+  raster/placement in one undo. Layer flags and PNG composition remain
+  independent. File menu now says Export PNG.
+- Tokebako: direct bounded implementation, shell work, tests and release.
+  No subagent or Astra escalation, and repository agent configuration
+  unchanged. All 22 baseline tests passed after B43, 23 after B44, 24 after
+  B45, 26 after B46, and 27 after the fixed-footer long-list check. Final
+  debug build and lint passed. The Pixel was accessed for icon retrieval
+  and screenshot-folder inspection only.
+- API 35 1080 × 2400 emulator verified actual project import, rounded
+  layers and colour panels, photo palette regeneration, selection of white,
+  Add layer/Fill layer/reorder, portrait keyboard layout, landscape layer
+  footer, Settings tabs, and the paired Canvas bounds dialog. Real handset
+  ergonomics, palette usefulness, and performance on large blank layers
+  remain pending. Czech Pages screenshots are updated from the release.
+- APK versionCode 6, signature v2 verified. SHA-256
+  06de2bf4a3bdaac127277ef4c1e44e7eccd3d1c85a9e17001c3bd473374cb574.
+- Additional final UI checks: landscape hex keyboard kept the panel header
+  and RGB field visible; closing the keyboard restores all custom controls.
+  A live picker capture showed the fixed eyedropper and detached tiny-region
+  locator plus pixel loupe, and release returned to Pencil. Landscape
+  long lists and the palette can scroll when height is constrained.

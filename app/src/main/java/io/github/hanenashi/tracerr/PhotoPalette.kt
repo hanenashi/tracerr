@@ -84,7 +84,7 @@ internal object PhotoPalette {
             for (candidate in candidates) {
                 val separation = selected.minOf { distanceSquared(it, candidate.representative) }
                 if (separation < 28 * 28) continue
-                val score = separation * sqrt(candidate.weight.toDouble())
+                val score = separation * sqrt(sqrt(candidate.weight.toDouble()))
                 if (score > bestScore) {
                     bestScore = score
                     best = candidate
