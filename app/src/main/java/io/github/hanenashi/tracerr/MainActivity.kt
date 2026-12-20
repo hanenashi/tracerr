@@ -78,7 +78,22 @@ class MainActivity : Activity() {
     private val swatchColor = GradientDrawable()
     private var photoPalette = PhotoPalette.fallback
     private var busy = false
+    private data class BucketRequest(
+        val doc: DrawingDocument, val layer: DrawingLayer, val revision: Long,
+        val x: Int, val y: Int, val color: Int, val source: BucketFill.Source, val gap: Int,
+    )
+
     private var bucketCancellation: AtomicBoolean? = null
+    private var desiredBucket: BucketRequest? = null
+    private var runningBucket: BucketRequest? = null
+    private var readyBucket: BucketRequest? = null
+    private var preparedBucket: DrawingDocument.BucketEdit? = null
+    private var commitBucket = false
+    private var bucketProgress: AlertDialog? = null
+    private val launchBucket = Runnable { launchBucketWork() }
+    private val showBucketProgress = Runnable {
+        if (commitBucket && desiredBucket != null && !isDestroyed && !isFinishing) bucketProgress?.show()
+    }
     private var bucketGap = 0
     private var bucketSource = BucketFill.Source.LAYER
     private var pickerOpen = false
@@ -253,6 +268,8 @@ class MainActivity : Activity() {
         }
         canvas.onEmptySample = { notify("Point at a nontransparent pixel in the chosen source.") }
         canvas.onBucketRequested = ::startBucket
+        canvas.onBucketPreviewRequested = ::previewBucket
+        canvas.onBucketPreviewCancelled = ::cancelBucketPreview
         canvas.onColourUsed = recentColours::record
         refresh()
     }
@@ -819,54 +836,164 @@ class MainActivity : Activity() {
         showPanel("Bucket fill", content, heightDp = 270)
     }
 
+    private fun bucketRequest(x: Int, y: Int): BucketRequest? {
+        val doc = canvas.document ?: return null
+        val layer = doc.selected ?: return null
+        if (doc.bucketProblem(layer) != null || !doc.bounds.contains(x, y)) return null
+        return BucketRequest(doc, layer, doc.revision, x, y, canvas.color, bucketSource, bucketGap)
+    }
+
+    private fun requestStillValid(request: BucketRequest): Boolean =
+        canvas.document === request.doc && canvas.tool == TracingView.Tool.BUCKET &&
+            request.doc.revision == request.revision && request.doc.bucketProblem(request.layer) == null &&
+            canvas.color == request.color && bucketSource == request.source && bucketGap == request.gap
+
+    private fun clearPreparedBucket(label: String? = null) {
+        canvas.showBucketPreview(null, label)
+        preparedBucket?.discard()
+        preparedBucket = null
+        readyBucket = null
+    }
+
+    private fun previewBucket(x: Int, y: Int) {
+        if (busy || commitBucket) return
+        val request = bucketRequest(x, y)
+        if (request == null) {
+            cancelBucketPreview()
+            return
+        }
+        if (request == desiredBucket) return
+        desiredBucket = request
+        clearPreparedBucket("Preparing fill…")
+        bucketCancellation?.set(true)
+        root.removeCallbacks(launchBucket)
+        // Coalesce drag events. At most one worker reads the document at a time.
+        if (runningBucket == null) root.postDelayed(launchBucket, 55)
+        refresh()
+    }
+
+    private fun cancelBucketPreview() {
+        if (commitBucket || (desiredBucket == null && runningBucket == null && readyBucket == null)) return
+        desiredBucket = null
+        root.removeCallbacks(launchBucket)
+        bucketCancellation?.set(true)
+        clearPreparedBucket()
+        refresh()
+    }
+
     private fun startBucket(x: Int, y: Int) {
         if (busy) return
-        val doc = canvas.document ?: return
-        val layer = doc.selected
-        doc.bucketProblem(layer)?.let { notify(it); return }
-        if (layer == null) return
-        val cancellation = AtomicBoolean()
-        bucketCancellation = cancellation
-        val color = canvas.color
-        val source = bucketSource
-        val gap = bucketGap
+        val request = bucketRequest(x, y)
+        if (request == null) {
+            cancelBucketPreview()
+            canvas.document?.let { doc -> doc.bucketProblem(doc.selected)?.let(::notify) }
+            return
+        }
+        commitBucket = true
         busy = true
         canvas.cancelInteraction()
-        refresh()
-        val progress = AlertDialog.Builder(this).setTitle("Bucket fill")
+        root.removeCallbacks(launchBucket)
+        if (readyBucket == request) {
+            val prepared = preparedBucket
+            preparedBucket = null
+            finishBucket(request, Result.success(prepared))
+            return
+        }
+
+        if (desiredBucket != request) {
+            desiredBucket = request
+            bucketCancellation?.set(true)
+        }
+        clearPreparedBucket()
+        bucketProgress = AlertDialog.Builder(this).setTitle("Bucket fill")
             .setMessage("Finding connected pixels…")
-            .setNegativeButton("Cancel") { _, _ -> cancellation.set(true) }
-            .setOnCancelListener { cancellation.set(true) }
+            .setNegativeButton("Cancel") { _, _ -> cancelBucketRelease() }
+            .setOnCancelListener { cancelBucketRelease() }
             .create()
-        // Show the progress panel only for longer fills, to avoid flicker on small ones.
-        val showProgress = Runnable { if (busy && bucketCancellation === cancellation && !cancellation.get() && !isFinishing && !isDestroyed) progress.show() }
-        root.postDelayed(showProgress, 180)
+        root.postDelayed(showBucketProgress, 180)
+        if (runningBucket == null) launchBucketWork()
+        refresh()
+    }
+
+    private fun cancelBucketRelease() {
+        if (!commitBucket) return
+        desiredBucket = null
+        bucketCancellation?.set(true)
+        clearPreparedBucket()
+        if (runningBucket == null) finishBucket(null, Result.success(null))
+    }
+
+    private fun launchBucketWork() {
+        val request = desiredBucket ?: return
+        if (runningBucket != null) return
+        if (!requestStillValid(request)) {
+            if (commitBucket) finishBucket(null, Result.success(null)) else cancelBucketPreview()
+            return
+        }
+        val cancellation = AtomicBoolean()
+        runningBucket = request
+        bucketCancellation = cancellation
+        refresh()
         io.execute {
             val result = try {
-                Result.success(doc.prepareBucket(layer, x, y, color, source, gap, cancellation::get))
+                Result.success(request.doc.prepareBucket(request.layer, request.x, request.y,
+                    request.color, request.source, request.gap, cancellation::get))
             } catch (error: Exception) {
                 Result.failure(error)
             } catch (_: OutOfMemoryError) {
                 Result.failure(java.io.IOException("There isn’t enough memory for this fill."))
             }
             runOnUiThread {
-                root.removeCallbacks(showProgress)
-                if (progress.isShowing) progress.dismiss()
-                if (isDestroyed || isFinishing || cancellation.get() || canvas.document !== doc) {
-                    result.getOrNull()?.discard()
-                } else result.fold({ prepared ->
-                    if (prepared != null) {
-                        if (prepared.commit()) recentColours.record(color)
-                        else notify("The layer or canvas changed. Try the fill again.")
-                    }
-                }, { error ->
-                    if (error !is CancellationException) notify((error as? java.io.IOException)?.message ?: "Could not fill the region.")
-                })
+                runningBucket = null
                 bucketCancellation = null
-                busy = false
-                if (!isDestroyed && !isFinishing) updateDocument()
+                if (isDestroyed || isFinishing) {
+                    result.getOrNull()?.discard()
+                    return@runOnUiThread
+                }
+                if (cancellation.get() || request != desiredBucket || !requestStillValid(request)) {
+                    result.getOrNull()?.discard()
+                    if (desiredBucket != null) {
+                        if (commitBucket) launchBucketWork() else root.postDelayed(launchBucket, 55)
+                    } else if (commitBucket) finishBucket(null, Result.success(null))
+                    refresh()
+                    return@runOnUiThread
+                }
+                if (commitBucket) {
+                    finishBucket(request, result)
+                } else {
+                    result.fold({ prepared ->
+                        readyBucket = request
+                        preparedBucket = prepared
+                        canvas.showBucketPreview(prepared, if (prepared != null) "Bucket preview" else "No change")
+                    }, {
+                        // A failed preview is never displayed as an approximate region.
+                        canvas.showBucketPreview(null, "Release to try fill")
+                    })
+                    refresh()
+                }
             }
         }
+    }
+
+    private fun finishBucket(request: BucketRequest?, result: Result<DrawingDocument.BucketEdit?>) {
+        clearPreparedBucket()
+        desiredBucket = null
+        root.removeCallbacks(showBucketProgress)
+        bucketProgress?.dismiss()
+        bucketProgress = null
+        commitBucket = false
+        busy = false
+        if (request != null && requestStillValid(request)) {
+            result.fold({ prepared ->
+                if (prepared != null) {
+                    if (prepared.commit()) recentColours.record(request.color)
+                    else notify("The layer or canvas changed. Try the fill again.")
+                }
+            }, { error ->
+                if (error !is CancellationException) notify((error as? java.io.IOException)?.message ?: "Could not fill the region.")
+            })
+        } else result.getOrNull()?.discard()
+        if (!isDestroyed && !isFinishing) updateDocument()
     }
 
     private fun showPickerSource() {
@@ -1333,7 +1460,8 @@ class MainActivity : Activity() {
         empty.isEnabled = !busy
         emptyHint.text = if (busy) "Opening…" else "Tap to open a photo or project"
         empty.visibility = if (doc == null) View.VISIBLE else View.GONE
-        val idle = !busy && canvas.edit == null && !canvas.fullPhotoInspection
+        canvas.editsBlocked = runningBucket != null
+        val idle = !busy && desiredBucket == null && runningBucket == null && canvas.edit == null && !canvas.fullPhotoInspection
         open.isEnabled = idle
         canvasTools.isEnabled = active && idle
         undo.isEnabled = active && idle && doc?.canUndo == true
@@ -1360,7 +1488,7 @@ class MainActivity : Activity() {
             EyedropperLoupe.Source.COMPOSITE -> "Visible"
         }) + " ${canvas.pickerSize}×${canvas.pickerSize}")
         refreshChrome()
-        photo.isEnabled = active && canvas.edit == null && doc?.importedPhoto != null
+        photo.isEnabled = active && desiredBucket == null && runningBucket == null && canvas.edit == null && doc?.importedPhoto != null
         photo.mark(canvas.fullPhotoInspection || doc?.importedPhoto?.visible == true)
         photo.contentDescription = if (canvas.fullPhotoInspection) "Original photo comparison · release or tap to exit" else "Toggle reference photo"
         photo.tooltipText = "Tap to toggle photo · hold for original comparison"
@@ -1504,8 +1632,9 @@ class MainActivity : Activity() {
             canvas.fullPhotoInspection -> endPhotoComparison()
             panel != null -> closePanel()
             canvas.edit != null -> canvas.discardEdit()
+            busy -> cancelBucketRelease()
+            desiredBucket != null || runningBucket != null -> canvas.cancelInteraction()
             immersive -> toggleImmersive()
-            busy -> bucketCancellation?.set(true)
             else -> confirmReplacement { finish() }
         }
     }
@@ -1516,6 +1645,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         canvas.cancelInteraction()
+        cancelBucketRelease()
         endPhotoComparison()
         if (canvas.inspectionLayer != null) closePanel()
         super.onPause()
@@ -1523,7 +1653,11 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterBack?.invoke()
+        desiredBucket = null
         bucketCancellation?.set(true)
+        root.removeCallbacks(launchBucket)
+        root.removeCallbacks(showBucketProgress)
+        clearPreparedBucket()
         io.shutdown()
         super.onDestroy()
     }

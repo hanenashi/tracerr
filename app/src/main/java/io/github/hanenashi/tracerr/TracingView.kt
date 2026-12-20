@@ -41,6 +41,7 @@ internal class TracingView(
         private set
     var tool = Tool.PENCIL
         set(value) {
+            if (field == Tool.BUCKET && value != field) onBucketPreviewCancelled()
             field = value
             clearCursor()
         }
@@ -88,6 +89,28 @@ internal class TracingView(
     var onColourUsed: (Int) -> Unit = {}
     var onEmptySample: () -> Unit = {}
     var onBucketRequested: (Int, Int) -> Unit = { _, _ -> }
+    var onBucketPreviewRequested: (Int, Int) -> Unit = { _, _ -> }
+    var onBucketPreviewCancelled: () -> Unit = {}
+    var editsBlocked = false
+    var bucketPreview: DrawingDocument.BucketEdit? = null
+        private set
+    private var bucketPreviewLabel: String? = null
+    private val previewLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val previewLabelRect = RectF()
+
+    fun showBucketPreview(prepared: DrawingDocument.BucketEdit?, label: String? = null) {
+        bucketPreview = prepared
+        prepared?.markDisplayed()
+        bucketPreviewLabel = label
+        invalidate()
+    }
+
+    private fun requestBucketPreview() {
+        if (tool == Tool.BUCKET && drawingTouch != MotionEvent.INVALID_POINTER_ID) {
+            if (document?.bounds?.contains(cursorX, cursorY) == true) onBucketPreviewRequested(cursorX, cursorY)
+            else onBucketPreviewCancelled()
+        }
+    }
     var onCannotDraw: () -> Unit = {}
     var onEditChanged: () -> Unit = {}
     var onEditPreviewChanged: () -> Unit = {}
@@ -302,6 +325,7 @@ internal class TracingView(
     }
 
     fun cancelInteraction() {
+        onBucketPreviewCancelled()
         document?.finishStroke(commit = false)
         cancelEditDrag()
         endGesture()
@@ -317,6 +341,7 @@ internal class TracingView(
     }
 
     fun undo() {
+        if (editsBlocked) return
         cancelInteraction()
         document?.undo()
         syncBounds()
@@ -325,6 +350,7 @@ internal class TracingView(
     }
 
     fun redo() {
+        if (editsBlocked) return
         cancelInteraction()
         document?.redo()
         syncBounds()
@@ -358,7 +384,8 @@ internal class TracingView(
             bitmapPaint.alpha = if (fullPhotoInspection) 255 else (inspected.opacity * 255 + 50) / 100
             doc.renderLayer(canvas, inspected.raster, inspected.placement, bitmapPaint)
             bitmapPaint.alpha = 255
-        } else doc.render(canvas, bitmapPaint, previewLayer = transform?.layer, previewPlacement = transform?.placement)
+        } else doc.render(canvas, bitmapPaint, previewLayer = transform?.layer, previewPlacement = transform?.placement,
+            previewBucket = bucketPreview)
         val crop = edit as? CanvasEdit.Crop
         if (crop != null) {
             val shade = canvas.save()
@@ -389,6 +416,19 @@ internal class TracingView(
             cropOutline.strokeWidth = 2f * densityScale / (scale * transform.placement.scale)
             canvas.drawRect(0f, 0f, raster.width.toFloat(), raster.height.toFloat(), cropOutline)
             canvas.restoreToCount(border)
+        }
+        if (bucketPreviewLabel != null) {
+            val label = checkNotNull(bucketPreviewLabel)
+            previewLabelPaint.textSize = 13f * densityScale
+            previewLabelPaint.textAlign = Paint.Align.CENTER
+            val centerX = width / 2f
+            val top = fitMargins.top + 6f * densityScale
+            val half = previewLabelPaint.measureText(label) / 2 + 12f * densityScale
+            previewLabelRect.set(centerX - half, top, centerX + half, top + 26f * densityScale)
+            previewLabelPaint.color = 0xea212529.toInt()
+            canvas.drawRoundRect(previewLabelRect, 13f * densityScale, 13f * densityScale, previewLabelPaint)
+            previewLabelPaint.color = 0xfff3b366.toInt()
+            canvas.drawText(label, centerX, top + 18f * densityScale, previewLabelPaint)
         }
         if (cursorVisible && tool == Tool.EYEDROPPER) {
             cursorOnScreen[0] = cursorX + .5f
@@ -431,6 +471,7 @@ internal class TracingView(
                     }
                 } else {
                     updateCursor(event.x, event.y, event.getToolType(0))
+                    requestBucketPreview()
                 }
                 if (draft == null && (tool == Tool.PENCIL || tool == Tool.ERASER)) {
                     waitingForDrag = previewOffset && offset > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
@@ -442,6 +483,7 @@ internal class TracingView(
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (!navigating) {
+                    onBucketPreviewCancelled()
                     if (strokeStarted) shortcut.block()
                     doc.finishStroke(commit = false)
                     cancelEditDrag()
@@ -458,7 +500,10 @@ internal class TracingView(
                 if (navigating) {
                     if (!shortcut.possible) moveViewport(doc, event)
                 } else if (edit != null) moveEdit(event)
-                else continueTouch(doc, event, releasing = false)
+                else {
+                    continueTouch(doc, event, releasing = false)
+                    requestBucketPreview()
+                }
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 if (navigating) {
@@ -478,6 +523,7 @@ internal class TracingView(
                         loupe.colour?.let(onSampled) ?: onEmptySample()
                     } else if (tool == Tool.BUCKET) {
                         if (doc.bounds.contains(cursorX, cursorY)) onBucketRequested(cursorX, cursorY)
+                        else onBucketPreviewCancelled()
                     } else {
                         val before = doc.revision
                         doc.finishStroke(commit = true)
@@ -561,6 +607,7 @@ internal class TracingView(
     private fun startStroke(doc: DrawingDocument) {
         waitingForDrag = false
         waitingForDirect = false
+        if (editsBlocked) return
         strokeStarted = doc.beginStroke(cursorX, cursorY, diameter, if (tool == Tool.ERASER) 0 else color)
         if (!strokeStarted) onCannotDraw()
     }

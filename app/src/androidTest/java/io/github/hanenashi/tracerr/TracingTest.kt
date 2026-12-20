@@ -365,6 +365,65 @@ class TracingTest {
     }
 
     @Test
+    fun liveBucketPreviewCancelsAndReleaseUsesLatestSeed() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var view: TracingView
+            lateinit var doc: DrawingDocument
+            lateinit var left: Contact
+            lateinit var right: Contact
+            scenario.onActivity { activity ->
+                val decor = activity.window.decorView
+                view = decor.descendants().filterIsInstance<TracingView>().first()
+                val image = Bitmap.createBitmap(30, 20, Bitmap.Config.ARGB_8888)
+                for (y in 0 until 20) image.setPixel(15, y, Color.BLACK)
+                doc = DrawingDocument.restore(30, 20, listOf(DrawingLayer("Ink", RasterLayer(30, 20, image))), 0, -1)
+                view.open(doc)
+                view.offset = 0
+                view.color = Color.RED
+                view.onChanged()
+                decor.descendants().first { it.contentDescription?.startsWith("Bucket fill ·") == true }.performClick()
+                view.rotateTo(37f)
+                val a = floatArrayOf(5.5f, 10.5f).also(view::documentToScreen)
+                val b = floatArrayOf(24.5f, 10.5f).also(view::documentToScreen)
+                left = Contact(7, a[0], a[1])
+                right = Contact(7, b[0], b[1])
+                send(view, MotionEvent.ACTION_DOWN, left)
+            }
+            fun await(condition: () -> Boolean) {
+                repeat(100) {
+                    var found = false
+                    scenario.onActivity { found = condition() }
+                    if (found) return
+                    SystemClock.sleep(30)
+                }
+                throw AssertionError("Timed out waiting for bucket result")
+            }
+            await { view.bucketPreview != null }
+            scenario.onActivity {
+                assertEquals(Color.RED, view.bucketPreview?.raster?.content?.getPixel(5, 10))
+                assertEquals(Color.TRANSPARENT, checkNotNull(doc.selected).pixel(5, 10))
+                assertFalse(doc.canUndo)
+                send(view, MotionEvent.ACTION_CANCEL, left)
+                assertEquals(null, view.bucketPreview)
+                assertFalse(doc.canUndo)
+                // Release before the coalesced worker can compute the last seed.
+                send(view, MotionEvent.ACTION_DOWN, left)
+                send(view, MotionEvent.ACTION_MOVE, right)
+                send(view, MotionEvent.ACTION_UP, right)
+            }
+            await { doc.canUndo }
+            scenario.onActivity {
+                assertEquals(Color.TRANSPARENT, checkNotNull(doc.selected).pixel(5, 10))
+                assertEquals(Color.RED, checkNotNull(doc.selected).pixel(24, 10))
+                assertEquals(null, view.bucketPreview)
+                doc.undo()
+                assertEquals(Color.TRANSPARENT, checkNotNull(doc.selected).pixel(24, 10))
+                assertFalse(doc.canUndo)
+            }
+        }
+    }
+
+    @Test
     fun bucketClosesGapsAcrossMegapixelRegion() {
         val side = 1024
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
@@ -406,7 +465,14 @@ class TracingTest {
         val pending = checkNotNull(doc.prepareBucket(target, 7, 7, Color.GREEN, BucketFill.Source.DRAWING, 1))
         assertEquals(null, target.raster.content)
         assertFalse(doc.canUndo)
+        fun render(preview: DrawingDocument.BucketEdit? = null): IntArray {
+            val frame = Bitmap.createBitmap(15, 15, Bitmap.Config.ARGB_8888)
+            doc.render(Canvas(frame), android.graphics.Paint(), previewBucket = preview)
+            return frame.pixels().also { frame.recycle() }
+        }
+        val candidate = render(pending)
         assertTrue(pending.commit())
+        assertArrayEquals(candidate, render())
         assertEquals(Color.GREEN, target.pixel(7, 7))
         assertEquals(Color.TRANSPARENT, target.pixel(0, 0))
         assertEquals(Color.TRANSPARENT, target.pixel(7, 3))

@@ -194,21 +194,27 @@ internal class DrawingDocument private constructor(
     }
 
     /** Prepared on the I/O thread; installed only on the UI thread. */
-    class BucketEdit internal constructor(private val applyEdit: () -> Boolean, private val image: Bitmap) {
+    class BucketEdit internal constructor(
+        val layer: DrawingLayer, val raster: RasterLayer, val placement: LayerPlacement,
+        private val applyEdit: () -> Boolean, private val image: Bitmap,
+    ) {
         private var finished = false
+        private var displayed = false
+
+        fun markDisplayed() { displayed = true }
 
         fun commit(): Boolean {
             check(!finished)
             finished = true
             val applied = applyEdit()
-            if (!applied) image.recycle()
+            if (!applied && !displayed) image.recycle()
             return applied
         }
 
         fun discard() {
             if (!finished) {
                 finished = true
-                image.recycle()
+                if (!displayed) image.recycle()
             }
         }
     }
@@ -309,7 +315,7 @@ internal class DrawingDocument private constructor(
             if (!changed) return null
             val after = PixelState(RasterLayer(extent.width(), extent.height(), image),
                 if (copyAligned) before.source else null, LayerPlacement(extent.left.toFloat(), extent.top.toFloat()))
-            val edit = BucketEdit({
+            val edit = BucketEdit(layer, after.raster, after.placement, {
                 if (revision != checkpoint || bounds != currentBounds || bucketProblem(layer) != null ||
                     layer.raster !== before.raster) false
                 else {
@@ -606,12 +612,14 @@ internal class DrawingDocument private constructor(
     fun render(
         canvas: Canvas, paint: Paint, exporting: Boolean = false,
         previewLayer: DrawingLayer? = null, previewPlacement: LayerPlacement? = null,
+        previewBucket: BucketEdit? = null,
     ) {
         for (layer in stack) {
             if (!layer.visible || layer.opacity == 0 || (exporting && !layer.exportIncluded)) continue
             paint.alpha = opacityByte(layer)
             val placement = if (layer === previewLayer) previewPlacement ?: layer.placement else layer.placement
-            renderLayer(canvas, layer.raster, placement, paint)
+            if (previewBucket != null && layer === previewBucket.layer) renderLayer(canvas, previewBucket.raster, previewBucket.placement, paint)
+            else renderLayer(canvas, layer.raster, placement, paint)
         }
         paint.alpha = 255
     }
