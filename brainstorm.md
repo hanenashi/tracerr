@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
-Updated: 2026-12-05
-Status: M1, M2 and B22–B31 are implemented in v0.2.0-rc.2 on the owner's Pixel. The authorized M3 passes B33–B42 are implemented in v0.3.0-rc.1 with reliability refinements in v0.3.0-rc.2; both are emulator-tested; physical-device evaluation is deferred. No elaborate autosave/recovery system or movable toolbox is requested.
+Updated: 2026-12-20
+Status: M1, M2 and B22–B42 are implemented. Latest baseline v0.3.0-rc.2 (versionCode 5) includes M3 reliability fixes and 22 passing API 35 instrumentation tests; the owner has supplied new handset feedback. Proposed next pass B43–B46 is recorded in section 9d, awaiting implementation authorization. No elaborate autosave/recovery system or movable toolbox is requested.
 
 ## 1. Purpose
 
@@ -347,7 +347,7 @@ Retain all nine M2 instrumentation tests and earlier pixel-integrity checks. Add
 - Opening/closing layer/settings panels and entering/exiting immersive keeps a known document point at the same screen location wherever possible; no accidental drawing. Confirm icon accessibility and restoration in portrait/landscape.
 - Run build, lint, relevant automated tests and emulator smoke checks; report real-phone ergonomics and memory checks separately. Do not claim handset testing that has not happened.
 
-## 9c. M3 and rc.2 handset feedback — next pass (2026-12-05)
+## 9c. Historical M3 backlog — implemented in v0.3.0-rc.1/rc.2
 
 | ID | Feature | Priority |
 | --- | --- | --- |
@@ -447,9 +447,68 @@ Retain all 15 rc.2 instrumentation tests and relevant M1/M2 behavior. Add focuse
 - Pick a preset, choose an arbitrary custom colour, enter an exact hex value and override a preset slot. Verify cancellation, persistence of custom presets, restoration of the active project colour, and exact opaque pencil output. Confirm the colour panel preserves the artwork position and creates no undo entry.
 - Run build, lint, relevant automated tests and emulator smoke checks; clearly distinguish actual device tests from pending handset checks. Publish a tested APK only when the next pass is authorized.
 
+## 9d. Post-M3 handset feedback — next pass B43–B46 (2026-12-20)
+
+Baseline: v0.3.0-rc.2 (versionCode 5), 22 passing API 35 instrumentation tests, latest reliability release commit `996fb75`. The owner has now supplied Pixel screenshots and practical feedback. This is a targeted usability pass, not an expansion into a general painting app.
+
+| ID | Feature | Priority |
+| --- | --- | --- |
+| B43 | Visually consistent, compact menus and panels; essential controls without scrolling | GUI refinement |
+| B44 | More precise and recognizable eyedropper cursor | Tool refinement |
+| B45 | Intelligent photo-derived drawing palette | Workflow refinement |
+| B46 | Fill an empty layer with a solid colour; opaque PNG option through layers | Layer operation |
+
+### B43 — Compact, polished menus and panels
+
+The owner likes the new floating capsule toolbars, but the existing rectangular system-looking menus, dialogs and layer/settings/colour panels look rough beside them. Pixel screenshots show oversized grey buttons, a clipped Add layer action, a long settings scroll body, a colour panel whose Value and Apply controls are below the fold, and a bulky single-column Canvas bounds dialog. Avoid solving this by merely adding another scrollbar.
+
+- Carry the capsule interface's visual language throughout: charcoal surfaces, rounded corners, amber for active/selected states, consistent monochrome glyphs, compact spacing and legible labels. Prefer rounded anchored menus, with familiar icons alongside short labels where useful; replace generic grey full-width buttons.
+- Give panels more safe vertical space when necessary, while leaving artwork visible where practical. Preserve the current canvas transform and screen anchor on opening, closing and switching panels; continue consuming panel touches.
+- Layers: compact thumbnail/name rows with unambiguous eye visibility and lock glyphs; visually distinguish the selected layer. Keep Add layer, selected-layer opacity, PNG inclusion and frequent actions accessible without scrolling. Use compact icon actions (up/down, transform, fill, merge, clear/delete as appropriate), and retain rename and less frequent actions through context controls. When the stack is long, scroll the actual layer list rather than hiding essential actions below it. Keep all existing lock, merge and export safeguards.
+- Settings: group related controls (Drawing, Eyedropper, Gestures, New Photo Defaults) into compact sections or tabs; avoid oversized direction buttons. Preserve all current settings and their saved values.
+- Colour: show the readily accessible swatches first; reveal custom HSV and RGB hex controls only when requested. Keep Apply/Cancel accessible for custom colour editing and retain preset overrides.
+- Canvas bounds and resize: compact paired numeric fields where appropriate (left/top, width/height); retain exact integer inputs, validation, aspect-ratio controls and preview/apply/cancel. Check keyboard insets and landscape.
+- Aim to eliminate scrolling for common tasks on the owner's phone, not by shrinking touch targets or text. Allow safe scrolling for long lists, small screens and keyboard/landscape constraints. Keep headers/close and essential actions reachable. Retain accessibility descriptions, Back behavior and existing toolbar/immersive modes. No movable toolbox, artificial decorative text or unnecessary animations.
+
+### B44 — Recognizable, precise eyedropper cursor
+
+The owner's screenshot shows the current on-canvas sampling square is very small; the exact and area modes need clearly distinguishable cursors. Use a recognizable eyedropper glyph with its tip identifying the active sampling point/region.
+
+- The glyph remains a readable, fixed screen size at any canvas zoom. Its tip points precisely to the sampling location without covering the target; use contrasting dark/light outlines or equivalent contrast assistance on light and dark photographs.
+- Visibly differentiate 1 × 1, 3 × 3 and 5 × 5 with the corresponding footprint, not a misleading fixed-size area. Outline the actual sampled pixel/region on the mapped grid (including viewport rotation and transformed source layers); if a minimum-size locator is needed when the region is subpixel on screen, distinguish that locator from the true footprint.
+- Retain the pixelated magnified loupe, live colour and independent picker offset. Loupe, icon tip, sample footprint and committed result must agree. Preserve source semantics and alpha-weighted averaging from B40; no changes to artwork/history or selection on cancelled/multitouch gestures. Confirm on release and return to Pencil.
+
+### B45 — Photo-derived palette
+
+Offer an automatically suggested tracing palette from the actual base photo, in addition to the existing reusable personal presets and arbitrary colour selection. The goal is useful flat representative drawing colours, not automatic tracing, colour reduction of the artwork or image modification.
+
+- Suggested initial layout: ten swatches, with permanent pure black and pure white and up to eight representative colours from the base photo. Ignore display opacity and white preview, lock, visibility and export inclusion; use the source colour data corresponding to the current photo/canvas region rather than the washed-out tracing display or drawing layers.
+- Choose meaningful colour clusters/peaks, avoid near duplicates, balance population with colour diversity and useful dark/mid/light shades; avoid forcing unrelated colours into a monochrome/low-diversity image. If quantization yields an averaged colour, prefer the nearest actual source pixel as the final swatch (black/white are intentional exceptions). Ignore fully transparent and out-of-canvas samples. Define a deterministic fallback if the photo is missing or has few usable colours.
+- Technical option: [AndroidX Palette](https://developer.android.com/reference/androidx/palette/graphics/Palette) extracts representative prominent colour swatches; evaluate its filters and output against this objective or use a small bounded histogram/quantizer if simpler. Preserve accurate sample colours and existing lightweight architecture. Do not introduce AI, networking or a heavy library. Use bounded sampled data/background work; avoid full-size duplicate rasters, blocking UI or recomputing on every view change. Document the actual extraction method and limits.
+- Generate on photo import (and project reopen when a base photo exists); offer explicit regenerate after crop/placement changes. Do not continually reorder swatches during navigation/editing or silently change the chosen drawing colour. Cache as appropriate; keep personal presets/overrides separate and unchanged. No new project history entries or changes to artwork from selecting/generating colours.
+
+### B46 — Solid fill on an empty layer
+
+Add a clearly accessible Fill layer action (e.g. paint-bucket icon in Layers), using the current drawing colour. This is a whole-current-canvas rectangular raster fill for an empty, unlocked selected layer, not a contiguous-region flood fill.
+
+- Enable on empty editable layers only for this pass; keep nonempty/locked layers protected and explain why the action is unavailable. Create a solid opaque sRGB pixel fill over the exact current document bounds, including when the selected empty layer previously had placement metadata. Normal layer opacity, visibility, ordering and PNG inclusion remain independent; do not modify another layer, the photo or the canvas.
+- Use an ordinary raster layer. Respect allocation limits, preserve off-canvas data rules, and make the operation one undo/redo step, including restoration of the previous empty layer and placement metadata. Save/reopen and merge behavior must remain normal.
+- Typical workflow: add an empty layer, choose white (or any other colour), fill, move it below the tracing layers, keep it visible at 100% opacity and included in PNG, and keep the reference photo excluded. Export then has a solid background. Hiding/excluding the fill restores transparency without editing the drawing.
+- Rename the file menu action from "Export transparent PNG" to "Export PNG". Keep existing lossless RGBA export semantics; alpha comes from the visible included layer composition. No separate forced-background export mode, flood-fill tool, gradients or blend modes.
+
+### Next-pass acceptance checks
+
+Retain all 22 v0.3.0-rc.2 tests, M1–M3 pixel integrity, project save/load reliability, ongoing-stroke cancellation and gesture behavior. Add focused checks for:
+
+- Compact panels and popups on handset-sized portrait/landscape, including keyboard/insets; important controls reachable without unnecessary scrolling, long layer lists safe, no panel touch leakage or viewport jumps. Inspect visual consistency at actual handset scale.
+- Eyedropper glyph and actual 1/3/5-pixel sample region at low/high zoom, rotated/offset and transformed source grids; loupe and result agree, cancellation remains safe.
+- Palette extraction with varied photographs, monochrome/low-colour images, transparent pixels, crops and missing/hidden/low-opacity photo; black/white always available, representative source colours, stable results, separate unchanged personal presets, no drawing edits/history, acceptable memory and latency.
+- Fill exact current bounds, opaque source pixels, arbitrary selected colour, safe lock/nonempty/memory handling, undo/redo and project round trip; transparent PNG without included fill and opaque PNG with visible included 100% fill, preserving all other pixels.
+- Build, lint, automated tests and emulator smoke checks; clearly distinguish emulator and actual handset findings. Publish a tested APK when the owner authorizes implementation.
+
 ## 10. CLI handoff
 
-Read this file, AGENTS.md and development.md before planning implementation. M2 v0.2.0-rc.2 is the working baseline; do not restart it. When authorized, implement B33–B35 first, then B36–B42. Retain the existing project-local agent configuration. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. M3 v0.3.0-rc.2 is the working baseline; retain all implemented B22–B42 functionality and 22 tests. When authorized, implement only the next-pass B43–B46 in section 9d, with small testable steps. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 
