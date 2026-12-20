@@ -587,12 +587,40 @@ class TracingTest {
     }
 
     @Test
+    fun photoPaletteUsesActualSourceColoursWithinTheCurrentCanvas() = onUi { context ->
+        val bitmap = Bitmap.createBitmap(6, 4, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 4) for (x in 0 until 6) {
+            bitmap.setPixel(x, y, when {
+                x < 2 -> Color.RED
+                x < 4 -> Color.GREEN
+                y < 2 -> Color.BLUE
+                else -> Color.TRANSPARENT
+            })
+        }
+        val photo = DrawingLayer("Photo", RasterLayer(6, 4, bitmap), visible = false, opacity = 5, locked = true, exportIncluded = false)
+        val doc = DrawingDocument.restore(6, 4, listOf(photo), 0, 0)
+        val all = PhotoPalette.extract(doc)
+        assertEquals(listOf(Color.BLACK, Color.WHITE), all.take(2))
+        assertEquals(setOf(Color.RED, Color.GREEN, Color.BLUE), all.drop(2).toSet())
+        assertEquals(all, PhotoPalette.extract(doc))
+        assertFalse(doc.canUndo)
+        assertTrue(doc.crop(Rect(2, 0, 4, 4)))
+        assertEquals(listOf(Color.BLACK, Color.WHITE, Color.GREEN), PhotoPalette.extract(doc))
+        assertTrue(doc.crop(Rect(4, 2, 6, 4)))
+        assertEquals(PhotoPalette.fallback, PhotoPalette.extract(doc))
+        val gray = Bitmap.createBitmap(3, 3, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff777777.toInt()) }
+        val mono = DrawingDocument.restore(3, 3, listOf(DrawingLayer("Gray", RasterLayer(3, 3, gray))), 0, 0)
+        assertEquals(listOf(Color.BLACK, Color.WHITE, 0xff777777.toInt()), PhotoPalette.extract(mono))
+        assertEquals(PhotoPalette.fallback, PhotoPalette.extract(DrawingDocument.restore(3, 3, emptyList(), -1, -1)))
+    }
+
+    @Test
     fun colourPanelAppliesHexAndPersistsOnlyExplicitPresetOverrides() = onUi { context ->
         val prefs = context.getSharedPreferences("test-colours", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         val selections = mutableListOf<Int>()
         try {
-            val panel = ColourPanel(context, prefs, Color.BLACK) { selections.add(it) }
+            val panel = ColourPanel(context, prefs, Color.BLACK, { selections.add(it) })
             panel.descendants().filterIsInstance<android.widget.Button>().first { it.text == "Custom colour…" }.performClick()
             val hex = panel.descendants().filterIsInstance<android.widget.EditText>().first()
             val apply = panel.descendants().filterIsInstance<android.widget.Button>().first { it.text == "Apply colour" }
@@ -604,7 +632,7 @@ class TracingTest {
             panel.descendants().filterIsInstance<android.widget.Button>().first { it.text == "Presets" }.performClick()
             val first = panel.descendants().first { it.contentDescription?.startsWith("Preset 1 ") == true }
             assertTrue(first.performLongClick())
-            val reopened = ColourPanel(context, prefs, Color.WHITE) { selections.add(it) }
+            val reopened = ColourPanel(context, prefs, Color.WHITE, { selections.add(it) })
             reopened.descendants().first { it.contentDescription?.startsWith("Preset 1 ") == true }.performClick()
             assertEquals(listOf(Color.rgb(18, 171, 52), Color.rgb(18, 171, 52)), selections)
             for (invalid in listOf("bad", "+12345", "-00000", "#ABCDEF0")) {

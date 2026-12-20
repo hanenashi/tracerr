@@ -22,6 +22,8 @@ internal class ColourPanel(
     private val prefs: SharedPreferences,
     current: Int,
     private val onChoose: (Int) -> Unit,
+    photoColours: List<Int> = PhotoPalette.fallback,
+    onRegenerate: (() -> Unit)? = null,
 ) : LinearLayout(context) {
     private val hsv = FloatArray(3)
     private var updating = false
@@ -37,6 +39,27 @@ internal class ColourPanel(
         setPadding(dp(10), dp(4), dp(10), dp(10))
         addView(presetGroup)
         addView(customGroup)
+        presetGroup.addView(TextView(context).apply { text = "Photo palette" })
+        for (batch in photoColours.chunked(5)) {
+            val row = LinearLayout(context)
+            for ((index, color) in batch.withIndex()) {
+                row.addView(View(context).apply {
+                    background = colourBackground(color)
+                    contentDescription = "Photo colour ${format(color)}"
+                    setOnClickListener { onChoose(color) }
+                }, LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            }
+            // Keep the swatch widths consistent even for a low-colour image.
+            repeat(5 - batch.size) { row.addView(View(context), LayoutParams(0, dp(48), 1f)) }
+            presetGroup.addView(row)
+        }
+        if (onRegenerate != null) {
+            presetGroup.addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+                text = "Regenerate photo palette"
+                isAllCaps = false
+                setOnClickListener { onRegenerate() }
+            }, LayoutParams(-1, dp(48)))
+        }
         presetGroup.addView(TextView(context).apply { text = "Personal presets · hold to replace" })
         for (offset in presets.indices step 5) {
             val row = LinearLayout(context)

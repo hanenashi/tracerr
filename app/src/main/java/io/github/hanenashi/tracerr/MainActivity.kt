@@ -73,6 +73,7 @@ class MainActivity : Activity() {
     private var editReadout: TextView? = null
 
     private val swatchColor = GradientDrawable()
+    private var photoPalette = PhotoPalette.fallback
     private var busy = false
     private var pickerOpen = false
     private var projectUri: Uri? = null
@@ -141,13 +142,7 @@ class MainActivity : Activity() {
                 FrameLayout.LayoutParams(size, size, Gravity.CENTER))
             bottom.addView(this, LinearLayout.LayoutParams(dp(48), dp(48)))
             setOnClickListener {
-                if (!busy && canvas.document != null && canvas.edit == null) {
-                    showPanel("Colour", ColourPanel(this@MainActivity, preferences, canvas.color) { value ->
-                        canvas.color = value
-                        closePanel()
-                        refresh()
-                    })
-                }
+                if (!busy && canvas.document != null && canvas.edit == null) showColour()
             }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
@@ -528,10 +523,12 @@ class MainActivity : Activity() {
         runFileOperation(
             operation = {
                 val isProject = ProjectFile.matches(contentResolver, uri)
-                if (isProject) ProjectFile.open(contentResolver, uri, cacheDir) to true
-                else OpenProject(DrawingDocument.open(contentResolver, uri, defaults), ProjectWorkspace()) to false
+                val opened = if (isProject) ProjectFile.open(contentResolver, uri, cacheDir)
+                else OpenProject(DrawingDocument.open(contentResolver, uri, defaults), ProjectWorkspace())
+                Triple(opened, isProject, PhotoPalette.extract(opened.document))
             },
-            onSuccess = { (opened, isProject) ->
+            onSuccess = { (opened, isProject, palette) ->
+                photoPalette = palette
                 canvas.open(opened.document)
                 if (isProject) canvas.restoreWorkspace(opened.workspace)
                 else selectTool(TracingView.Tool.PENCIL)
@@ -672,6 +669,27 @@ class MainActivity : Activity() {
     private fun rememberDiameter() {
         val key = if (canvas.tool == TracingView.Tool.ERASER) "eraserDiameter" else "pencilDiameter"
         preferences.edit().putInt(key, canvas.diameter).apply()
+    }
+
+    private fun showColour() {
+        val doc = canvas.document ?: return
+        val hasPhoto = doc.importedPhoto != null
+        val palette = if (hasPhoto) photoPalette else PhotoPalette.fallback
+        val panel = ColourPanel(this, preferences, canvas.color, { value ->
+            canvas.color = value
+            closePanel()
+            refresh()
+        }, palette, if (hasPhoto) {
+            {
+                closePanel()
+                runFileOperation(
+                    operation = { PhotoPalette.extract(doc) },
+                    onSuccess = { photoPalette = it; showColour() },
+                    failure = "Could not generate photo colours.",
+                )
+            }
+        } else null)
+        showPanel("Colour", panel, heightDp = 470)
     }
 
     private fun showPickerSource() {
