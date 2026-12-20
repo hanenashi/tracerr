@@ -429,6 +429,7 @@ class MainActivity : Activity() {
 
     private fun closePanel() {
         if (panel == null) return
+        if (canvas.inspectionLayer != null && !canvas.fullPhotoInspection) canvas.endInspection()
         val focused = panel?.findFocus()
         if (focused is EditText) {
             (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -973,6 +974,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateDocument() {
+        if (canvas.inspectionLayer != null && !canvas.fullPhotoInspection) canvas.endInspection()
         canvas.invalidate()
         refresh()
     }
@@ -988,7 +990,7 @@ class MainActivity : Activity() {
         val footer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         content.addView(footer)
-        fun layerPanelHeight() = (235 + doc.layers.size.coerceAtMost(6) * 48).coerceIn(285, 510)
+        fun layerPanelHeight() = (235 + doc.layers.size.coerceAtMost(6) * 48 + if (canvas.inspectionLayer != null) 48 else 0).coerceIn(285, 540)
         fun rebuild() {
             list.removeAllViews()
             footer.removeAllViews()
@@ -1008,12 +1010,26 @@ class MainActivity : Activity() {
                 row.iconButton(if (layer.visible) ToolbarIcon.Glyph.EYE else ToolbarIcon.Glyph.EYE_OFF,
                     if (layer.visible) "Hide ${layer.name}" else "Show ${layer.name}") {
                     doc.setVisible(layer, !layer.visible); updateDocument(); rebuild()
-                }.apply { layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                    mark(canvas.inspectionLayer === layer)
+                    tooltipText = "Tap visibility · hold to solo ${layer.name}"
+                    setOnLongClickListener {
+                        if (canvas.inspectionLayer === layer) canvas.endInspection() else canvas.inspect(layer)
+                        rebuild()
+                        true
+                    }
+                }
                 row.iconButton(if (layer.locked) ToolbarIcon.Glyph.LOCK else ToolbarIcon.Glyph.UNLOCK,
                     if (layer.locked) "Unlock ${layer.name}" else "Lock ${layer.name}") {
                     doc.setLocked(layer, !layer.locked); updateDocument(); rebuild()
                 }.apply { layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)); mark(layer.locked) }
                 list.addView(row)
+            }
+            canvas.inspectionLayer?.let { solo ->
+                val exit = toolbar()
+                exit.button("Exit solo · ${solo.name}", "Exit layer solo") { canvas.endInspection(); rebuild() }.mark(true)
+                footer.addView(exit)
             }
             if (selected != null) {
                 val index = doc.layers.indexOf(selected)
@@ -1061,6 +1077,10 @@ class MainActivity : Activity() {
                                 }.show()
                             Unit
                         },
+                        "Duplicate layer" to {
+                            if (!doc.duplicate(selected)) notify("Could not allocate a duplicate layer.")
+                            updateDocument(); rebuild()
+                        },
                         "Clear" to { if (selected.locked) notify("Unlock the layer first.") else { doc.clear(selected); updateDocument(); rebuild() } },
                         "Delete" to { if (selected.locked) notify("Unlock the layer first.") else { doc.delete(selected); updateDocument(); rebuild() } },
                     ))
@@ -1080,7 +1100,11 @@ class MainActivity : Activity() {
                 opacityRow.addView(Switch(this).apply {
                     text = "Include in PNG"
                     isChecked = selected.exportIncluded
-                    setOnCheckedChangeListener { _, value -> doc.setExportIncluded(selected, value); updateDocument() }
+                    setOnCheckedChangeListener { _, value ->
+                        val hadSolo = canvas.inspectionLayer != null
+                        doc.setExportIncluded(selected, value); updateDocument()
+                        if (hadSolo) rebuild()
+                    }
                 }, LinearLayout.LayoutParams(-2, dp(48)))
                 footer.addView(opacityRow)
             }
@@ -1321,6 +1345,7 @@ class MainActivity : Activity() {
         val filling = canvas.tool == TracingView.Tool.BUCKET
         size.visibility = if (sampling || filling) View.GONE else View.VISIBLE
         swatch.visibility = if (canvas.tool == TracingView.Tool.PENCIL || filling) View.VISIBLE else View.GONE
+        swatch.isEnabled = active && idle
         sampleSource.visibility = if (sampling || filling) View.VISIBLE else View.GONE
         val optionsWidth = dp(if (filling) 56 else 96)
         val optionsParams = sampleSource.layoutParams as LinearLayout.LayoutParams
@@ -1492,6 +1517,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         canvas.cancelInteraction()
         endPhotoComparison()
+        if (canvas.inspectionLayer != null) closePanel()
         super.onPause()
     }
 

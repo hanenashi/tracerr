@@ -104,6 +104,33 @@ internal class DrawingDocument private constructor(
         return layer
     }
 
+    fun duplicate(layer: DrawingLayer): Boolean {
+        val index = stack.indexOf(layer)
+        if (index < 0 || stroke != null || !hasMemoryFor(layer.bytes + 4L * width * height)) return false
+        val copy = try {
+            layer.raster.content?.let { checkNotNull(it.copy(Bitmap.Config.ARGB_8888, true)).apply { density = Bitmap.DENSITY_NONE } }
+        } catch (_: OutOfMemoryError) {
+            return false
+        }
+        val duplicate = DrawingLayer(
+            layer.name.take(75) + " copy",
+            RasterLayer(layer.raster.width, layer.raster.height, copy),
+            // The original straight-alpha source is immutable; each editable raster is independent.
+            straightSource = layer.straightSource,
+            visible = layer.visible, opacity = layer.opacity, locked = layer.locked,
+            exportIncluded = layer.exportIncluded, placement = layer.placement,
+        )
+        val previous = selected
+        val addCopy = { stack.add(index + 1, duplicate); selected = duplicate }
+        addCopy()
+        history.record(EditHistory.Edit(
+            duplicate.bytes,
+            undo = { stack.remove(duplicate); selected = previous },
+            redo = addCopy,
+        ))
+        return true
+    }
+
     fun delete(layer: DrawingLayer): Boolean {
         val index = stack.indexOf(layer)
         if (index < 0 || layer.locked) return false

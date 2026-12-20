@@ -992,6 +992,70 @@ class TracingTest {
     }
 
     @Test
+    fun duplicateIsIndependentAndKeepsMetadataAndReferenceIdentity() = onUi { context ->
+        val doc = reference(context)
+        val photo = checkNotNull(doc.importedPhoto)
+        doc.select(photo)
+        assertTrue(doc.duplicate(photo))
+        val copy = checkNotNull(doc.selected)
+        assertTrue(copy !== photo)
+        assertEquals(photo, doc.importedPhoto)
+        assertEquals(photo.locked, copy.locked)
+        assertEquals(photo.opacity, copy.opacity)
+        assertEquals(photo.exportIncluded, copy.exportIncluded)
+        assertEquals(photo.placement, copy.placement)
+        assertArrayEquals(photo.raster.bitmap.pixels(), copy.raster.bitmap.pixels())
+        doc.undo()
+        assertEquals(photo, doc.selected)
+        assertFalse(copy in doc.layers)
+        doc.redo()
+        assertEquals(copy, doc.selected)
+        doc.setLocked(copy, false)
+        assertTrue(doc.beginStroke(30, 20, 1, Color.MAGENTA))
+        doc.finishStroke(true)
+        assertEquals(Color.MAGENTA, copy.pixel(30, 20))
+        assertEquals(REFERENCE_COLOUR, photo.pixel(30, 20))
+        val file = File.createTempFile("duplicate-", ".tracerr", context.cacheDir)
+        try {
+            ProjectFile.write(file, doc, ProjectWorkspace())
+            val loaded = ProjectFile.read(file).document
+            assertEquals("Photo", loaded.importedPhoto?.name)
+            assertEquals("Photo copy", loaded.selected?.name)
+            assertFalse(checkNotNull(loaded.selected).exportIncluded)
+        } finally { file.delete() }
+    }
+
+    @Test
+    fun soloLayerInspectionRestoresVisibilityAndDoesNotChangeHistory() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val decor = activity.window.decorView
+                val view = decor.descendants().filterIsInstance<TracingView>().first()
+                val doc = reference(activity)
+                val drawing = checkNotNull(doc.selected)
+                val photo = checkNotNull(doc.importedPhoto)
+                doc.setVisible(photo, false)
+                view.open(doc)
+                view.onChanged()
+                val revision = doc.revision
+                decor.descendants().first { it.contentDescription == "Show layers" }.performClick()
+                decor.descendants().first { it.contentDescription == "Show Photo" }.performLongClick()
+                assertEquals(photo, view.inspectionLayer)
+                assertFalse(photo.visible)
+                assertTrue(drawing.visible)
+                assertEquals(revision, doc.revision)
+                decor.descendants().first { it.contentDescription == "Exit layer solo" }.performClick()
+                assertEquals(null, view.inspectionLayer)
+                decor.descendants().first { it.contentDescription == "Hide Layer 1" }.performLongClick()
+                assertEquals(drawing, view.inspectionLayer)
+                decor.descendants().filterIsInstance<android.widget.Button>().first { it.text == "Close" }.performClick()
+                assertEquals(null, view.inspectionLayer)
+                assertEquals(revision, doc.revision)
+            }
+        }
+    }
+
+    @Test
     fun recentColoursStayDistinctBoundedAndPersistPreviousSwap() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("recent-test", Context.MODE_PRIVATE)
