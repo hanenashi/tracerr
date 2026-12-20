@@ -380,3 +380,21 @@
   A live picker capture showed the fixed eyedropper and detached tiny-region
   locator plus pixel loupe, and release returned to Pencil. Landscape
   long lists and the palette can scroll when height is constrained.
+
+## 2026-12-20 — larger brush/offset limits, v0.4.0-rc.2
+
+- Raised drawing and independent eyedropper offset limits from 96 to 200 dp,
+  and pencil/eraser diameter limits from 64 to 200 document pixels.
+  Unified input validation, preference restoration, drag clamping and
+  preview-buffer sizing around the same limits.
+- All 28 API 35 tests passed, including 199/200-pixel exact preview
+  comparisons at rotated views, maximum brush dab/erase, clipped stroke
+  cancellation and undo, and persisted near-maximum offsets. Build and
+  lint passed; final versioned APK was rebuilt and all tests rerun.
+  Continuous long-stroke latency at 200 px remains a handset check.
+- Added a proposal in brainstorm.md §9e for future scanline contiguous
+  fill with separately adjustable gap closure and optional drawing-layer
+  boundary references. No flood filling implementation in this release.
+  Direct Tokebako workflow, no delegation or stronger model.
+- APK versionCode 7, v2 signature verified. SHA-256
+  5f2c68f1627553687840e1e8d595d731d72e824aa311e3248c9a54bf8a015b3b.

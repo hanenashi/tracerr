@@ -34,11 +34,11 @@ With only your intended test handset or emulator available to ADB, run:
   keeps the decoded resolution within memory limits. Settings controls
   lock, visibility, opacity, and drawing-layer defaults for future imports.
 - Tap the **px** number for an exact diameter or drag it horizontally to
-  adjust it while looking at the canvas. Pencil and eraser remember separate
+  adjust it while looking at the canvas (1–200 px). Pencil and eraser remember separate
   sizes. The live preview uses the current zoom and angle, with the selected
   pencil colour or a cyan eraser mask. It appears at the last valid cursor
   position, or at the canvas centre when there is no recent cursor.
-- With a nonzero finger offset and offset preview enabled, touch to reveal
+- With a nonzero finger offset (up to 200 dp) and offset preview enabled, touch to reveal
   the footprint. Tap quickly to place a dot, drag past touch slop to draw
   or erase, or hold still and lift after the long-press interval to leave
   the canvas as it was. The **Preview offset strokes** switch controls

@@ -89,9 +89,9 @@ class MainActivity : Activity() {
         ).apply {
             setBackgroundColor(0xff121416.toInt())
             previewOffset = preferences.getBoolean("previewOffset", true)
-            offset = preferences.getInt("drawingOffset", 0).coerceIn(0, 96)
+            offset = preferences.getInt("drawingOffset", 0).coerceIn(0, TracingView.MAX_OFFSET_DP)
             offsetDirection = TracingView.OffsetDirection.entries.getOrElse(preferences.getInt("drawingDirection", 0)) { TracingView.OffsetDirection.ABOVE }
-            pickerOffset = preferences.getInt("pickerOffset", 0).coerceIn(0, 96)
+            pickerOffset = preferences.getInt("pickerOffset", 0).coerceIn(0, TracingView.MAX_OFFSET_DP)
             pickerOffsetDirection = TracingView.OffsetDirection.entries.getOrElse(preferences.getInt("pickerDirection", 0)) { TracingView.OffsetDirection.ABOVE }
             pickerSize = preferences.getInt("pickerSize", 1).takeIf { it in listOf(1, 3, 5) } ?: 1
             historyTaps = preferences.getBoolean("historyTaps", true)
@@ -654,7 +654,7 @@ class MainActivity : Activity() {
             override fun afterTextChanged(text: Editable?) = Unit
             override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
                 val value = text?.toString()?.toIntOrNull()
-                accept.isEnabled = value != null && value in 1..64
+                accept.isEnabled = value != null && value in 1..TracingView.MAX_DIAMETER
                 if (accept.isEnabled && value != null) {
                     canvas.diameter = value
                     refresh()
@@ -748,7 +748,7 @@ class MainActivity : Activity() {
             body.removeAllViews()
             when (index) {
                 0 -> {
-                    body.slider("Finger offset", "dp", 0, 96, canvas.offset) {
+                    body.slider("Finger offset", "dp", 0, TracingView.MAX_OFFSET_DP, canvas.offset) {
                         canvas.offset = it
                         preferences.edit().putInt("drawingOffset", it).apply()
                     }
@@ -757,7 +757,7 @@ class MainActivity : Activity() {
                         canvas.previewOffset = it
                         preferences.edit().putBoolean("previewOffset", it).apply()
                     }
-                    body.slider("Eyedropper offset", "dp", 0, 96, canvas.pickerOffset) {
+                    body.slider("Eyedropper offset", "dp", 0, TracingView.MAX_OFFSET_DP, canvas.pickerOffset) {
                         canvas.pickerOffset = it
                         preferences.edit().putInt("pickerOffset", it).apply()
                     }

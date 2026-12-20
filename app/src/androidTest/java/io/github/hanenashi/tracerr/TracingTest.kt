@@ -277,6 +277,32 @@ class TracingTest {
     }
 
     @Test
+    fun maximumBrushDabsAndErasesAcrossTileBoundaries() {
+        val layer = RasterLayer(320, 280)
+        val footprint = BrushFootprint(200)
+        val color = Color.RED
+        layer.begin(150, 140, 200, color)
+        layer.finish(commit = true)
+        val expected = IntArray(320 * 280)
+        for (row in footprint.left.indices) {
+            val y = 140 + footprint.top + row
+            for (x in 150 + footprint.left[row] until 150 + footprint.right[row]) {
+                expected[y * 320 + x] = color
+            }
+        }
+        assertArrayEquals(expected, layer.bitmap.pixels())
+        layer.begin(150, 140, 200, 0)
+        layer.finish(commit = true)
+        assertTrue(layer.bitmap.pixels().all { it == 0 })
+        layer.undo()
+        assertArrayEquals(expected, layer.bitmap.pixels())
+        layer.begin(-50, 0, 200, Color.BLUE)
+        layer.move(10, 5)
+        layer.finish(commit = false)
+        assertArrayEquals(expected, layer.bitmap.pixels())
+    }
+
+    @Test
     fun viewportMapsTheSameDocumentPointDuringPanZoomAndRotation() {
         val viewport = Viewport()
         val mapped = FloatArray(2)
@@ -729,17 +755,17 @@ class TracingTest {
                     val decor = activity.window.decorView
                     decor.descendants().first { it.contentDescription == "Tracing settings" }.performClick()
                     decor.descendants().filterIsInstance<android.widget.SeekBar>()
-                        .first { it.contentDescription == "Finger offset" }.progress = 31
+                        .first { it.contentDescription == "Finger offset" }.apply { assertEquals(200, max); progress = 200 }
                     decor.descendants().filterIsInstance<android.widget.SeekBar>()
-                        .first { it.contentDescription == "Eyedropper offset" }.progress = 67
+                        .first { it.contentDescription == "Eyedropper offset" }.apply { assertEquals(200, max); progress = 199 }
                 }
                 scenario.recreate()
                 scenario.onActivity { activity ->
                     val view = activity.window.decorView.descendants().filterIsInstance<TracingView>().first()
-                    assertEquals(31, view.offset)
-                    assertEquals(67, view.pickerOffset)
-                    assertEquals(31, prefs.getInt("drawingOffset", 0))
-                    assertEquals(67, prefs.getInt("pickerOffset", 0))
+                    assertEquals(200, view.offset)
+                    assertEquals(199, view.pickerOffset)
+                    assertEquals(200, prefs.getInt("drawingOffset", 0))
+                    assertEquals(199, prefs.getInt("pickerOffset", 0))
                 }
             }
         } finally {
@@ -1015,14 +1041,16 @@ class TracingTest {
     @Test
     fun liveSizePreviewUsesTheSamePixelsAsPencilAndEraser() = onUi { context ->
         val ink = 0xfff741ce.toInt()
-        for ((diameter, angle) in listOf(1 to 0f, 5 to 37f, 8 to 90f)) {
-            val doc = reference(context)
-            doc.setVisible(checkNotNull(doc.importedPhoto), false)
+        for ((diameter, angle) in listOf(1 to 0f, 5 to 37f, 8 to 90f, 199 to 0f, 200 to 37f)) {
+            val doc = if (diameter > 64) {
+                DrawingDocument.restore(320, 240, listOf(DrawingLayer("Ink", RasterLayer(320, 240))), 0, -1)
+            } else reference(context)
+            doc.importedPhoto?.let { doc.setVisible(it, false) }
             val layer = checkNotNull(doc.selected)
             val view = TracingView(context).apply { layout(0, 0, 480, 480); open(doc) }
             if (angle != 0f) pinchAtCenter(view)
             view.rotateTo(angle)
-            val target = floatArrayOf(30.5f, 20.5f).also(view::documentToScreen)
+            val target = floatArrayOf(doc.width / 2f + .5f, doc.height / 2f + .5f).also(view::documentToScreen)
             view.tool = TracingView.Tool.EYEDROPPER
             tap(view, target[0], target[1])
             view.tool = TracingView.Tool.PENCIL

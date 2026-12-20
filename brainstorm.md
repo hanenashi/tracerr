@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
 Updated: 2026-12-20
-Status: M1, M2 and B22–B46 are implemented. v0.4.0-rc.1 (versionCode 6) incorporates the post-M3 handset refinement pass and 27 passing API 35 instrumentation tests. Hands-on validation of the new release is pending. No elaborate autosave/recovery system or movable toolbox is requested.
+Status: M1, M2 and B22–B46 are implemented. v0.4.0-rc.2 (versionCode 7) incorporates the post-M3 handset refinement pass and 200 px/dp limits, with 28 passing API 35 instrumentation tests. Hands-on validation of the new release is pending. No elaborate autosave/recovery system or movable toolbox is requested.
 
 ## 1. Purpose
 
@@ -506,9 +506,39 @@ Retain all 22 v0.3.0-rc.2 tests, M1–M3 pixel integrity, project save/load reli
 - Fill exact current bounds, opaque source pixels, arbitrary selected colour, safe lock/nonempty/memory handling, undo/redo and project round trip; transparent PNG without included fill and opaque PNG with visible included 100% fill, preserving all other pixels.
 - Build, lint, automated tests and emulator smoke checks; clearly distinguish emulator and actual handset findings. Publish a tested APK when the owner authorizes implementation.
 
+## 9e. Brush ranges and potential contiguous fill
+
+- Owner requested a maximum drawing/eyedropper offset of 200 dp and independent
+  pencil/eraser diameters from 1 to 200 document pixels. Preserve exact raster
+  and preview geometry, zero offset, and existing saved settings.
+- Future bucket/flood fill with configurable gap closure (discussion only).
+  Current B46 fills an entire empty layer. A contiguous bucket should fill
+  the region connected to a tapped pixel in document coordinates, with an
+  undoable opaque colour edit and the usual lock and memory safeguards.
+- Straightforward first version: iterative scanline flood fill, four-connected
+  by default, exact RGB/alpha matching on the selected layer. A separate
+  boundary-source choice could use visible drawing layers for filling on a
+  different layer, with the base photograph excluded by default. Define
+  tolerance and transparent boundary behavior before implementation.
+- Gap closure is the harder part. Propose a document-pixel setting (0 = exact
+  open/closed boundaries), with a small adjustable range for the maximum
+  intended gap, e.g. 0–20 px as a starting point. Generate a temporary binary barrier mask from the chosen line
+  art and close small breaks with bounded morphological closing or nearby-endpoint
+  bridging; flood the remaining connected region, then apply the fill to the
+  editable target only. The mask itself must never modify the line art.
+  Morphological closing may also block legitimate narrow channels, so define
+  how the setting maps to maximum gap size and test diagonal breaks,
+  intersections, cropped edges, transparency and accidental leakage.
+- Complexity: exact-color scanline filling is a moderate raster feature
+  compatible with existing tile history. Gap closure, cross-layer reference
+  sampling and a responsive preview/cancel flow require a separate engineering
+  pass, especially for large photos and memory limits. Retain a bounded
+  working mask, compute off the UI thread and commit one history edit only
+  after successful completion. No implementation requested yet.
+
 ## 10. CLI handoff
 
-Read this file, AGENTS.md and development.md before planning implementation. v0.4.0-rc.1 implements B43–B46 in section 9d. Retain all B22–B46 functionality and 27 tests during subsequent authorized work. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. v0.4.0-rc.1 implements B43–B46 in section 9d. retain all B22–B46 functionality and 28 tests during subsequent authorized work. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 

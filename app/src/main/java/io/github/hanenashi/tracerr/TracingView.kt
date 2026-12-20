@@ -28,6 +28,11 @@ internal class TracingView(
     enum class Tool { PENCIL, ERASER, EYEDROPPER }
     enum class OffsetDirection { ABOVE, BELOW, LEFT, RIGHT }
 
+    companion object {
+        const val MAX_DIAMETER = 200
+        const val MAX_OFFSET_DP = 200
+    }
+
     var document: DrawingDocument? = null
         private set
     var tool = Tool.PENCIL
@@ -35,12 +40,12 @@ internal class TracingView(
             field = value
             clearCursor()
         }
-    private var pencilDiameter = initialPencilDiameter.coerceIn(1, 64)
-    private var eraserDiameter = initialEraserDiameter.coerceIn(1, 64)
+    private var pencilDiameter = initialPencilDiameter.coerceIn(1, MAX_DIAMETER)
+    private var eraserDiameter = initialEraserDiameter.coerceIn(1, MAX_DIAMETER)
     var diameter: Int
         get() = if (tool == Tool.ERASER) eraserDiameter else pencilDiameter
         set(value) {
-            val pixels = value.coerceIn(1, 64)
+            val pixels = value.coerceIn(1, MAX_DIAMETER)
             if (tool == Tool.ERASER) eraserDiameter = pixels else pencilDiameter = pixels
             clearCursor()
         }
@@ -56,11 +61,15 @@ internal class TracingView(
             clearCursor()
         }
     var pickerOffset = 0
+        set(value) {
+            field = value.coerceIn(0, MAX_OFFSET_DP)
+            clearCursor()
+        }
     var pickerOffsetDirection = OffsetDirection.ABOVE
     var pickerSize = 1
     var offset = 0
         set(value) {
-            field = value
+            field = value.coerceIn(0, MAX_OFFSET_DP)
             clearCursor()
         }
     var offsetDirection = OffsetDirection.ABOVE
@@ -111,8 +120,8 @@ internal class TracingView(
         isAntiAlias = false
         isFilterBitmap = false
     }
-    private val previewPixels = IntArray(64 * 64)
-    private val previewBitmap = Bitmap.createBitmap(66, 66, Bitmap.Config.ARGB_8888).apply {
+    private val previewPixels = IntArray(MAX_DIAMETER * MAX_DIAMETER)
+    private val previewBitmap = Bitmap.createBitmap(MAX_DIAMETER + 2, MAX_DIAMETER + 2, Bitmap.Config.ARGB_8888).apply {
         density = Bitmap.DENSITY_NONE
     }
     private var previewDiameter = 0
