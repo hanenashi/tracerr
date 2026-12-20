@@ -56,6 +56,8 @@ internal class TracingView(
         }
     var color = Color.BLACK
     var rotationLocked = false
+    var pixelGrid = false
+        set(value) { field = value; invalidate() }
     var previewOffset = true
     var historyTaps = true
     var immersiveTap = true
@@ -161,6 +163,9 @@ internal class TracingView(
     private var cachedBrush = BrushFootprint(1)
     private var cachedDiameter = 1
     private val cursorPaint = Paint().apply { style = Paint.Style.STROKE }
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val gridBounds = Rect()
+    private val gridPath = Path()
     private val canvasBounds = RectF()
     private val clip = Path()
     private val transformOutline = android.graphics.Matrix()
@@ -386,6 +391,7 @@ internal class TracingView(
             bitmapPaint.alpha = 255
         } else doc.render(canvas, bitmapPaint, previewLayer = transform?.layer, previewPlacement = transform?.placement,
             previewBucket = bucketPreview)
+        if (pixelGrid && inspected == null && edit == null && scale >= 10f) drawPixelGrid(canvas, doc)
         val crop = edit as? CanvasEdit.Crop
         if (crop != null) {
             val shade = canvas.save()
@@ -725,6 +731,26 @@ internal class TracingView(
             (width - fitMargins.left - fitMargins.right - inset).coerceAtLeast(1f) / doc.width,
             (height - fitMargins.top - fitMargins.bottom - inset).coerceAtLeast(1f) / doc.height,
         )
+    }
+
+    /** Only document-pixel edges overlapping the viewport, with screen-sized strokes. */
+    private fun drawPixelGrid(canvas: Canvas, doc: DrawingDocument) {
+        if (!canvas.getClipBounds(gridBounds) || !gridBounds.intersect(doc.bounds)) return
+        gridPath.rewind()
+        for (x in gridBounds.left..gridBounds.right) {
+            gridPath.moveTo(x.toFloat(), gridBounds.top.toFloat())
+            gridPath.lineTo(x.toFloat(), gridBounds.bottom.toFloat())
+        }
+        for (y in gridBounds.top..gridBounds.bottom) {
+            gridPath.moveTo(gridBounds.left.toFloat(), y.toFloat())
+            gridPath.lineTo(gridBounds.right.toFloat(), y.toFloat())
+        }
+        gridPaint.color = 0x50000000
+        gridPaint.strokeWidth = 1.5f / scale
+        canvas.drawPath(gridPath, gridPaint)
+        gridPaint.color = 0x55ffffff
+        gridPaint.strokeWidth = .6f / scale
+        canvas.drawPath(gridPath, gridPaint)
     }
 
     private fun checkerShader(): BitmapShader {

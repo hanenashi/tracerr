@@ -1122,6 +1122,40 @@ class TracingTest {
     }
 
     @Test
+    fun highZoomGridTracksDocumentEdgesWithoutChangingPixels() = onUi { context ->
+        val bitmap = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        val layer = DrawingLayer("Ink", RasterLayer(60, 40, bitmap))
+        val doc = DrawingDocument.restore(60, 40, listOf(layer), 0, -1)
+        val view = TracingView(context).apply { layout(0, 0, 360, 360); open(doc) }
+        fun render(): IntArray {
+            val frame = Bitmap.createBitmap(360, 360, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(frame))
+            return frame.pixels().also { frame.recycle() }
+        }
+        val atFit = render()
+        view.pixelGrid = true
+        assertArrayEquals(atFit, render())
+        view.restoreWorkspace(ProjectWorkspace(zoom = 3f, angle = 37f, centerX = 30f, centerY = 20f))
+        view.pixelGrid = false
+        val before = render()
+        val anchor = floatArrayOf(30f, 20.5f).also(view::documentToScreen)
+        view.pixelGrid = true
+        val after = render()
+        assertFalse(before.contentEquals(after))
+        // At a mapped pixel edge some neighboring screen pixels must contain the grid.
+        val x = anchor[0].toInt()
+        val y = anchor[1].toInt()
+        assertTrue((-1..1).any { dy -> (-1..1).any { dx ->
+            before[(y + dy) * 360 + x + dx] != after[(y + dy) * 360 + x + dx]
+        } })
+        val center = floatArrayOf(30.5f, 20.5f).also(view::documentToScreen)
+        assertEquals(Color.WHITE, after[center[1].toInt() * 360 + center[0].toInt()])
+        assertArrayEquals(anchor, floatArrayOf(30f, 20.5f).also(view::documentToScreen), .001f)
+        assertTrue(bitmap.pixels().all { it == Color.WHITE })
+        assertFalse(doc.canUndo)
+    }
+
+    @Test
     fun recentColoursStayDistinctBoundedAndPersistPreviousSwap() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("recent-test", Context.MODE_PRIVATE)

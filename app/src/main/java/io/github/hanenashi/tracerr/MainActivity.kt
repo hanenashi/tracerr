@@ -113,6 +113,7 @@ class MainActivity : Activity() {
         ).apply {
             setBackgroundColor(0xff121416.toInt())
             previewOffset = preferences.getBoolean("previewOffset", true)
+            pixelGrid = preferences.getBoolean("pixelGrid", false)
             offset = preferences.getInt("drawingOffset", 0).coerceIn(0, TracingView.MAX_OFFSET_DP)
             offsetDirection = TracingView.OffsetDirection.entries.getOrElse(preferences.getInt("drawingDirection", 0)) { TracingView.OffsetDirection.ABOVE }
             pickerOffset = preferences.getInt("pickerOffset", 0).coerceIn(0, TracingView.MAX_OFFSET_DP)
@@ -1073,6 +1074,10 @@ class MainActivity : Activity() {
                     body.toggle("Rotation lock", canvas.rotationLocked) {
                         canvas.rotationLocked = it
                         refresh()
+                    }
+                    body.toggle("Pixel grid at high zoom", canvas.pixelGrid) {
+                        canvas.pixelGrid = it
+                        preferences.edit().putBoolean("pixelGrid", it).apply()
                     }
                 }
                 2 -> {
