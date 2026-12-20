@@ -1,7 +1,7 @@
 # TRACERR — brainstorm and development brief
 
-Updated: 2026-12-20
-Status: M1, M2 and B22–B47 are implemented. v0.5.0-rc.2 (versionCode 9) includes the contiguous bucket tool with 0–20 px gap closure and drawing-layer reference selection. All 36 API 35 instrumentation tests passed. Physical-device testing of the new release is pending.
+Updated: 2026-12-21
+Status: M1, M2 and B22–B47 are implemented. v0.5.0-rc.2 (versionCode 9) includes the contiguous bucket tool with 0–20 px gap closure and drawing-layer reference selection. All 36 API 35 instrumentation tests passed. Physical-device testing of the new release is pending. Proposed B48–B53 workflow refinements are recorded in section 9f for the next authorized work.
 
 ## 1. Purpose
 
@@ -565,9 +565,80 @@ Retain all 22 v0.3.0-rc.2 tests, M1–M3 pixel integrity, project save/load reli
   tolerance remain future interaction options. Large or very complex fills
   may fail safely under the current allocation limit.
 
+## 9f. Next usability pass — B48–B53 (2026-12-21)
+
+Baseline: v0.5.0-rc.2, versionCode 9, all 36 API 35 instrumentation tests passing. The owner agreed to record the following usability ideas after reviewing established mobile drawing apps. Physical handset feedback still takes precedence; this is a focused refinement of manual tracing, not a general-purpose painting roadmap.
+
+| ID | Feature | Priority |
+| --- | --- | --- |
+| B48 | Recent colours and quick previous-colour swap | First / workflow |
+| B49 | Live contiguous bucket region preview | High / workflow |
+| B50 | Momentary full-opacity original-photo comparison | First / tracing |
+| B51 | Layer solo inspection and duplication | First / layers |
+| B52 | Optional high-zoom pixel grid | Small precision refinement |
+| B53 | Basic hard-edged pixel selection | Separate larger pass |
+
+### B48 — Recent colours and quick previous-colour swap
+
+- Keep a compact recent-colours row (suggested eight distinct opaque sRGB colours), independent of both the persistent editable personal presets and automatically generated photo palette. Record meaningful applied/used colours, not transient HSV/hex previews or every sample while an eyedropper drag is in progress; maintain a stable most-recent-first order and avoid duplicates. Prefer app-local preferences for this lightweight history.
+- Tap a recent swatch to choose it. Long-press the active colour swatch in the drawing toolbar to alternate between the current and previous distinct committed drawing colour. Make this a discoverable shortcut without repurposing personal-preset long-press overrides. Ordinary tap continues to open the colour panel.
+- Keep the pencil, bucket, brush preview, picker and toolbar colour synchronized. A colour change or swap never changes existing artwork or creates a document undo entry. Preserve project active-colour restoration; no full colour-history serialization required.
+- Inspiration: [Procreate Pocket colour interface](https://help.procreate.com/pocket/handbook/colors/colors-interface) has recent colours and a previous-colour shortcut. Borrow the interaction principle, not its interface.
+
+### B49 — Exact live bucket fill preview
+
+The current B47 seed locator shows where the bucket will start but not the complete connected region. With adjustable virtual gap closure, it is particularly helpful to see whether a line-art gap will leak before committing.
+
+- During bucket touch/drag, show a non-destructive preview of the actual region that would be changed by the current colour, seed, boundary source and 0–20 px gap setting. Use the same four-connected region computation, virtual gap closure, protected pixels, target eligibility and document-coordinate/offset mapping as the committed operation. Clearly distinguish the preview from painted pixels.
+- Reuse the existing cancellable I/O work and bounded allocations; debounce or coalesce changing seeds and avoid redundant full-raster work or blocking touch/navigation. Keep old results from flashing over the new seed, source, colour, revision or bounds. Show unobtrusive working feedback if needed; never present an approximation as exact.
+- Release commits the same latest valid region as one undoable fill. If the matching preview is still computing, freeze the release seed and complete the existing cancellable fill path rather than committing a stale preview. Cancellation, second-finger navigation, inappropriate target/lock state changes or failed allocation must discard the preview; preserve the existing ongoing-stroke cancellation and no-accidental-edit gesture rules.
+- For very large/complex documents, fail safely or fall back to the existing seed-only release-to-fill path with honest feedback if a full live preview cannot fit the memory/latency budget. Preserve exact results, undo/redo, transformed/cropped retention and source selection.
+- Existing horizontal Gap drag, range, entire-empty-layer Fill, and release-to-fill behaviour remain. Continuous filling and colour-tolerance/expansion controls are interesting comparative ideas, not authorized additions for this pass.
+- Inspiration: [ibisPaint bucket settings](https://ibispaint.com/lecture/index.jsp?no=82) and [Infinite Painter fill tools](https://www.infinitestudio.art/painter/help/fill/fill.html) demonstrate the importance of gap handling and layer references; TRACERR already implements these in its own simpler approach.
+
+### B50 — Momentary original-photo comparison
+
+A tracing-specific shortcut: tap the existing photo/reference shortcut for its existing visibility action; hold it to temporarily inspect only the base photo at full source opacity, with drawing layers suppressed. Release restores exactly the preceding tracing display.
+
+- Use a temporary render-only view state, not edits to layer visibility, opacity, lock, PNG inclusion or selection. Preserve the viewport center, scale, rotation and placement transforms (the original reference remains aligned with the current canvas). The preview creates no undo entry, dirty state, persisted override or export change.
+- Finish comparison on release, cancelled touch, Back, switching documents, app pause or other interrupted interaction. Do not let the initial touch trigger the ordinary tap toggle as well. Suppress canvas editing while inspecting, retain accessible/discoverable controls, and handle a missing base photo gracefully.
+- No duplicate reference bitmap or general split-screen/reference-window feature is required.
+
+### B51 — Layer solo inspection and duplication
+
+- Preserve normal eye-icon tap for persistent show/hide. A long-press on a layer's visibility icon temporarily isolates that layer for inspection; repeating the gesture exits solo and restores the exact prior display. Switching solo target is allowed. Make solo unmistakable (e.g. an accented eye indicator and clear exit action).
+- Prefer a temporary view-only inspection filter rather than changing stored visibility flags or output. While inspecting, clearly prevent inadvertent edit/export confusion: either leave solo before an edit or export, or consistently distinguish the inspection view from the actual document. Never export a temporary isolated composite by accident. Restore on document change, dismissal/interruption or explicit exit as appropriate. No extra history entries for inspection. Retain base-photo comparison and existing lock/visibility rules.
+- Provide Duplicate layer in the layer context actions. Copy the selected layer's pixel data and placement into an independent ordinary layer directly above it, select the duplicate and name it clearly. Preserve relevant opacity, visibility and export flags; define lock inheritance explicitly (suggest retaining the source lock). Only the original base-photo identity keeps the reference shortcut. Keep layers independent after edits, respect retained off-canvas data and allocation limits, and undo/redo duplication in one step. Do not overwrite source pixels or implicitly export an excluded reference.
+- Inspiration: [Procreate Pocket layer organization](https://help.procreate.com/pocket/handbook/4.0/layers/layers-organize) and its layer visibility isolation shortcut. Use TRACERR's existing compact layer panel, not a replica.
+
+### B52 — Optional pixel grid
+
+- Offer a simple toggle in the existing settings or canvas controls for a document-pixel grid, visible automatically only at sufficiently high zoom (suggest an initial threshold around 8–12 screen pixels per document pixel; validate on phone). Default to off until tested.
+- Grid follows exact document pixel boundaries through pan, zoom and free viewport rotation. Use a subtle contrasting, screen-thickness line treatment that stays readable over the photo and ink without hiding the actual binary brush/eraser pixels. Render only the visible relevant range; no full-document bitmap or expensive low-zoom rendering.
+- Pure viewport aid: never included in picker sampling, layer pixels, history, PNG export or project snapshot. It must not shift or resample the artwork, affect hit-testing, or conflict with picker/loupe and crop handles. Keep it distinct from the checkerboard.
+
+### B53 — Basic rectangular/freehand selection (separate larger pass)
+
+The next possible major capability, to be planned after the small workflow refinements have been tested. The owner agreed to record it, but do not bundle it automatically into the first usability release.
+
+- Minimal rectangle and freehand lasso selection on the current document pixel grid, with a binary mask and visible selection boundary. No feathering, curve correction, magic wand, gradients, new blend modes or vector artwork. Selection is a tool state rather than a new layer or image edit.
+- Core operations: move the selected pixels by whole document-pixel offsets, copy selected pixels to a new ordinary layer, clear selected pixels, deselect/cancel. Keep the current-layer scope; respect lock/visibility, alpha, canvas bounds, retained data and safe allocation limits. If transformed raster placement must be baked for an operation, use the established nearest-neighbour semantics.
+- Use an explicit preview/apply/cancel for moving a selection. Cancel without pixel changes. A committed operation should have one exact undo/redo entry, restoring previous raster and metadata. Document how transparent pixels and overlapping moves are handled; no silent loss or blending surprises. Preserve all current gestures and avoid turning navigation into selection or paint.
+- Keep the UI compact: context controls shown only when a selection is active, no extra permanent modes beyond what the tool needs. Plan interaction and tests before coding; the complexity of masked moves and touch arbitration warrants a bounded separate milestone.
+
+### Acceptance and sequencing
+
+- Retain all 36 v0.5.0-rc.2 instrumentation tests and the verified M1–M3/B43–B47 behavior.
+- Suggested order: B48, B50, B51, then B49 and B52; test small increments. A responsive exact bucket preview is the more substantial item. Keep B53 as a later explicitly authorized pass rather than stretching the usability release.
+- Test recent-colour uniqueness, preview cancellation and previous-colour swaps without art edits, current tool switching and personal/project colour preservation.
+- Test momentary original-photo preview and solo restoration on all exit/cancel paths, without changing metadata, export, history or known viewport point; independent layer duplication with undo/redo and save/reopen.
+- Test bucket preview masks against committed pixels (gap zero and nonzero, exact/reference composites, transformed/cropped targets, zoom/rotation/offset); ensure stale/cancelled previews cannot commit, multi-touch remains safe and large/complex fills stay within memory/latency limits.
+- Test pixel-grid alignment at high zoom and rotation, threshold, no grid in picker/export and unchanged artwork. Build, lint, run automated and emulator UI tests, and document actual handset observations separately.
+- No new major painting scope, continuous autosave, movable toolbox or full-history persistence.
+
 ## 10. CLI handoff
 
-Read this file, AGENTS.md and development.md before planning implementation. v0.5.0-rc.1 implements B43–B47 in sections 9d–9e. Retain all B22–B47 functionality during subsequent authorized work. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
+Read this file, AGENTS.md and development.md before planning implementation. v0.5.0-rc.2 is the current working baseline, with B43–B47 implemented in sections 9d–9e and 36 passing tests. Retain all B22–B47 functionality. When authorized, scope the next usability pass to B48–B52 in section 9f; B53 selection is a separate larger proposal, not automatic implementation scope. Follow the established project-local Tokebako orchestration workflow and agent configuration; prefer direct work for routine tasks. Defer a movable toolbox, continuous autosave and all other unrequested features. Inspect existing repository files and local Android toolchain first. Keep the prototype small and buildable; do not implement all milestones in a single pass. Treat explicit product requirements as constraints, technical choices and optional gestures as proposals.
 
 Maintain a short development/status log with decisions, test results, known issues and next steps. Prefer small testable commits. Document APK build/install instructions. Distinguish automated checks from real-device manual testing. Do not silently expand scope or introduce smoothing, network services or generic painting features.
 
